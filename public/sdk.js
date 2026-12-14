@@ -528,7 +528,7 @@
     this._setState('ended');
   };
 
-  var api = { joinRoom: joinRoom, createRoomId: createRoomId, version: '0.2.2' };
+  var api = { joinRoom: joinRoom, createRoomId: createRoomId, version: '0.2.3' };
   global.HipaaRTC = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof globalThis !== 'undefined' ? globalThis : window);
