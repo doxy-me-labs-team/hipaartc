@@ -23,9 +23,9 @@
 <h3>Calls</h3>
 <p>Audio, video and chat go directly between participants' browsers, encrypted. When a relay is needed, Cloudflare forwards encrypted packets it can't read. <strong>We never receive or store call content.</strong> Connection-setup messages, which include participants' network addresses, pass through our server in memory and aren't stored.</p>
 <h3>Usage counts</h3>
-<p>We keep anonymous daily totals: which website domains use HipaaRTC (for example <code>example-clinic.com</code>, never page paths), the type of client (browser or a named AI crawler), country, and the number and length of calls. These can't identify a person. We keep them for 13 months.</p>
+<p>We keep anonymous daily totals: which website domains use HipaaRTC (for example <code>example-clinic.com</code>, never page paths), the type of client (browser or a named AI crawler), country, and the number and length of calls. These can't identify a person. For a small practice, though, daily call counts for its domain show how many video visits it holds, so we treat these counts as confidential and use them only to run and improve the service. We keep them for 13 months.</p>
 <h3>What we don't collect</h3>
-<p>No names, emails, accounts, cookies, advertising IDs, analytics or tracking scripts, room IDs, IP address logs, or anything about anyone's health.</p>
+<p>No names, emails, accounts, cookies, advertising IDs, analytics or tracking scripts, IP address logs, or anything about anyone's health. Room IDs never reach us: the SDK sends only a one-way hash.</p>
 
 <h2>Our infrastructure provider</h2>
 <p>HipaaRTC runs on Cloudflare, which processes IP addresses and request details to deliver traffic, relay calls and stop abuse, under <a href="https://www.cloudflare.com/privacypolicy/">Cloudflare's privacy policy</a>. Our code is hosted on GitHub and the SDK is distributed through npm; neither receives data about participants. We don't sell or share data with anyone else.</p>

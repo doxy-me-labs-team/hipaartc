@@ -20,7 +20,7 @@ const NOTICES = {
   trial_ended: (o, n) =>
     `Free relay (TURN) trial used up for ${o} (${n} relayed calls). Peer-to-peer calls keep working, but people on strict networks (some hospitals, corporate VPNs) may not be able to connect. Sign up to keep using the relay: ${SIGNUP_URL}`,
   no_origin: () =>
-    `Relay (TURN) isn't available for localhost or non-browser clients. Peer-to-peer calls work; deploy your app to an https:// address to try the relay. ${SIGNUP_URL}`,
+    `Relay (TURN) isn't available for local files, localhost or non-browser clients. Peer-to-peer calls work; deploy your app to an https:// address to try the relay. ${SIGNUP_URL}`,
   daily_cap: () => `The relay (TURN) is temporarily unavailable. Peer-to-peer calls still work.`,
   turn_disabled: () => `The relay (TURN) is temporarily unavailable. Peer-to-peer calls still work.`,
 };

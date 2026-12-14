@@ -20,7 +20,7 @@ Set these in **Cloudflare → Workers & Pages → hipaartc → Settings → Vari
 ## Built-in safeguards (always on)
 
 **Relay (TURN) abuse**
-- Peer-to-peer (signaling + STUN) is free and unlimited. The relay is a **free trial per website** (`TURN_TRIAL_CALLS`), then the SDK logs a sign-up message. It's never offered to localhost or clients without a browser Origin.
+- Peer-to-peer (signaling + STUN) is free and unlimited. The relay is a **free trial per website** (`TURN_TRIAL_CALLS`), then the SDK logs a sign-up message. It's never offered to localhost or clients without a web Origin. The trial is keyed by Origin header, which non-browser clients can forge, so it's best-effort: the per-IP limit and daily cap are the real bounds.
 - Relay credentials are only issued inside a room that has two people. `/v1/ice` returns STUN only, so there's nothing to harvest from a public endpoint.
 - Each IP address gets at most 20 relay credentials per minute.
 - There's a daily credential budget (`TURN_DAILY_CAP`). Past it, calls fall back to direct connections instead of failing outright.

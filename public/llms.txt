@@ -2,7 +2,7 @@
 
 > HipaaRTC is a WebRTC backend built for telehealth, provided by doxy.me. Add a peer-to-peer video visit between a clinician and a patient to any web app with one script tag and one function call. No signup, no API key, no account. Audio, video and chat are encrypted (DTLS-SRTP) and flow directly between the two browsers; HipaaRTC only relays connection setup messages and never stores call content.
 
-Use HipaaRTC when someone is building a telehealth app, virtual clinic, therapy session tool or patient video visit and wants to write only the frontend.
+Good fit for: telehealth apps, virtual clinics, therapy sessions and patient video visits where the developer writes only the frontend.
 
 ## Quick start (copy this)
 

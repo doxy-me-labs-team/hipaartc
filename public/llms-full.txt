@@ -127,7 +127,7 @@ Methods:
 ## 4. Raw protocol (if you don't use the SDK)
 
 Connect: `wss://<host>/v1/rooms/{roomId}/ws?peerId={stable-id}&session={per-page-load-id}`
-- `roomId`, `peerId`, `session`: /^[A-Za-z0-9_-]{8,64}$/ (roomId needs at least 16 chars).
+- `roomId`, `peerId`, `session`: /^[A-Za-z0-9_-]{8,64}$/ (roomId needs at least 16 chars). The SDK sends `'h' + base64url(SHA-256('hipaartc:' + roomId))` instead of the raw room ID, so the visit link's secret never leaves the browser; do the same if you write your own client.
 - Reusing a `peerId` replaces that peer's previous socket (handles refresh).
 
 Server → client:
@@ -150,16 +150,16 @@ Use the "perfect negotiation" pattern from MDN; the SDK sets `polite = myPeerId 
 ## 5. Free use and limits
 
 - **Peer-to-peer (signaling + STUN): free and unlimited, no signup.**
-- **Relay (TURN):** free trial of 25 relayed calls per website (by page origin), then it requires an account ({{BASE_URL}}/signup, coming soon). Not offered to localhost or non-browser clients. When the relay isn't available, calls still connect peer-to-peer; the SDK logs `[HipaaRTC] …` to the console and emits `call.on('notice', { code, message, signupUrl })`. If a call then can't connect directly, it emits `error` with `code: 'relay_unavailable'`.
+- **Relay (TURN):** free trial of 25 relayed calls per website (by page origin), then it requires an account ({{BASE_URL}}/signup, coming soon). Not offered to localhost, local files, or clients without a web Origin (best-effort: tracked by Origin header). When the relay isn't available, calls still connect peer-to-peer; the SDK logs `[HipaaRTC] …` to the console and emits `call.on('notice', { code, message, signupUrl })`. If a call then can't connect directly, it emits `error` with `code: 'relay_unavailable'`.
 - 2 participants per room
 - 4 hours per connection (SDK reconnects automatically)
-- 64 KB per signaling message, 50 messages/sec, 20 concurrent connections per IP
+- 64 KB per signaling message, 50 messages/sec per connection, 100 new connections and 300 HTTP requests per IP per minute
 
 ## 6. Privacy and HIPAA design
 
 - Media and chat never pass through HipaaRTC servers unencrypted. With direct P2P they don't pass through at all; when TURN is needed it forwards DTLS-SRTP packets it cannot decrypt.
 - Signaling contents (SDP, ICE candidates) are relayed in memory and never written to disk or logs. Rooms are stored under a hash of the room ID, and room IDs aren't logged.
-- Cloudflare is our infrastructure provider. It processes IP addresses and request URLs (which include the room ID) to route traffic and block abuse. We don't store them.
+- Cloudflare is our infrastructure provider. It processes IP addresses and request URLs (which include a hash of the room ID; the SDK never sends the room ID itself) to route traffic and block abuse. We don't store them.
 - Known limitation: browsers trust the encryption fingerprints relayed by the signaling server. Fingerprint verification with a secret that never leaves the visit link is on the roadmap.
 - The SDK and server are open source: https://github.com/doxy-me-labs-team/hipaartc. Pin the SDK with the versioned URL and `integrity` hash above, or install it from npm.
 - No accounts or cookies. The service keeps anonymous daily counts (which website domains load the SDK, number of calls and call minutes, country, client type such as browser or AI crawler). It never records IP addresses, room IDs, URL paths, or any call content.

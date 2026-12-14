@@ -7,6 +7,20 @@ import { track } from './stats.js';
 //
 // Privacy rule: never console.log room IDs, peer IDs, IPs, or message data.
 export class Room extends DurableObject {
+  // Relay credentials are issued once per call and shared by both people and
+  // any reconnects, so reloads and refresh-ice requests can't burn the budget.
+  // Held in memory only (lost if the room goes idle and hibernates).
+  #turn = null; // { ice, at }
+
+  async #roomIce(origin, allowNew) {
+    const ttlMs = Number(this.env.TURN_TTL_SECONDS || 14400) * 1000;
+    if (this.#turn && Date.now() - this.#turn.at < ttlMs - 10 * 60 * 1000) return { ...this.#turn.ice, reused: true };
+    if (!allowNew) return { servers: stunOnly(), turn: false, reason: 'ip_limit' };
+    const ice = await guardedIce(this.env, origin);
+    if (ice.turn) this.#turn = { ice, at: Date.now() };
+    return ice;
+  }
+
   async fetch(request) {
     const url = new URL(request.url);
     const peerId = url.searchParams.get('peerId');
@@ -25,8 +39,8 @@ export class Room extends DurableObject {
     const before = this.ctx.getWebSockets().filter((ws) => meta(ws) && meta(ws).peerId !== peerId);
     let ice = { servers: stunOnly(), turn: false, reason: 'alone' };
     if (before.length >= 1 && before.length < maxPeers) {
-      ice = turnOkForIp ? await guardedIce(this.env, origin) : { servers: stunOnly(), turn: false, reason: 'ip_limit' };
-      track(this.env, this.ctx, { event: ice.turn ? 'turn_issued' : 'turn_denied', origin, country, agent: ice.reason });
+      ice = await this.#roomIce(origin, turnOkForIp);
+      if (!ice.reused) track(this.env, this.ctx, { event: ice.turn ? 'turn_issued' : 'turn_denied', origin, country, agent: ice.reason });
     }
 
     const [client, server] = Object.values(new WebSocketPair());
@@ -63,12 +77,18 @@ export class Room extends DurableObject {
       send(ws, { type: 'peer-joined', peerId, session });
     }
 
-    // Usage: a "call" starts when the room first has two people.
+    // Usage: a "call" starts when the room first has two people. The start
+    // time lives only on the connected sockets (nothing written to storage).
     // Stats are fire-and-forget so they never delay a join.
     track(this.env, this.ctx, { event: 'room_join', origin, country });
-    if (others.length >= 1 && !(await this.ctx.storage.get('callStart'))) {
-      await this.ctx.storage.put('callStart', Date.now());
-      track(this.env, this.ctx, { event: 'call_started', origin, country });
+    if (others.length >= 1) {
+      const existingStart = others.map((ws) => meta(ws)?.callStart).find(Boolean);
+      const callStart = existingStart || Date.now();
+      for (const ws of [server, ...others]) {
+        const wm = meta(ws);
+        if (wm && !wm.callStart) ws.serializeAttachment({ ...wm, callStart });
+      }
+      if (!existingStart) track(this.env, this.ctx, { event: 'call_started', origin, country });
     }
 
     return new Response(null, { status: 101, webSocket: client });
@@ -106,9 +126,12 @@ export class Room extends DurableObject {
     }
     if (msg?.type === 'ping') return send(ws, { type: 'pong' });
     if (msg?.type === 'refresh-ice') {
-      // Only a room with two people can get (budgeted) relay credentials.
+      // Only a room with two people can get relay credentials; at most one
+      // refresh per socket per 30s, and the room's credentials are reused.
       const paired = this.ctx.getWebSockets().filter((o) => meta(o)).length >= 2;
-      const ice = paired ? await guardedIce(this.env, m.origin) : { servers: stunOnly(), turn: false };
+      const allowNew = paired && now - (m.lastRefresh || 0) > 30000;
+      ws.serializeAttachment({ ...m, lastRefresh: now });
+      const ice = paired ? await this.#roomIce(m.origin, allowNew) : { servers: stunOnly(), turn: false };
       if (ice.notice) send(ws, { type: 'notice', ...ice.notice });
       return send(ws, { type: 'ice-servers', iceServers: ice.servers });
     }
@@ -141,14 +164,16 @@ export class Room extends DurableObject {
     if (stillHere) return;
     const remaining = this.ctx.getWebSockets().filter((o) => o !== ws && meta(o));
     for (const other of remaining) send(other, { type: 'peer-left', peerId: m.peerId });
-    if (remaining.length < 2) await this.#endCall(m);
-  }
-
-  async #endCall(m) {
-    const start = await this.ctx.storage.get('callStart');
-    if (!start) return;
-    await this.ctx.storage.delete('callStart');
-    await track(this.env, null, { event: 'call_ended', origin: m.origin, country: m.country, value: (Date.now() - start) / 1000 });
+    if (remaining.length < 2 && m.callStart) {
+      // Call over: clear the start time from whoever is left, record duration.
+      for (const o of remaining) {
+        const om = meta(o);
+        if (om?.callStart) o.serializeAttachment({ ...om, callStart: undefined });
+      }
+      if (remaining.length === 0) this.#turn = null;
+      await track(this.env, null, { event: 'call_ended', origin: m.origin, country: m.country, value: (Date.now() - m.callStart) / 1000 });
+    }
+    if (remaining.length === 0) this.#turn = null;
   }
 }
 

@@ -1,6 +1,6 @@
 {
   "name": "hipaartc",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "Peer-to-peer, encrypted video visits for telehealth apps. No signup, no API key. Backend hosted at hipaartc.com.",
   "keywords": [
     "telehealth",

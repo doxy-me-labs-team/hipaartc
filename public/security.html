@@ -17,16 +17,16 @@
 <p>HipaaRTC connects two browsers into a video call. Audio, video and chat go <strong>directly between the two browsers</strong>, encrypted with keys only those browsers have (see the <a href="#limitations">one caveat</a> about how those keys are verified). When a network blocks direct connections, Cloudflare's relay forwards the <strong>encrypted</strong> packets, and can't decrypt them. Our server only passes connection-setup messages between the two browsers, in memory, and stores nothing about calls. The code is <a href="https://github.com/doxy-me-labs-team/hipaartc">open source</a>.</p>
 
 <h2 id="hipaa">HIPAA and the conduit exception</h2>
-<p>HIPAA requires a Business Associate Agreement (BAA) with vendors that create, receive, maintain or transmit patient information on a healthcare provider's behalf. It also recognizes services that only <em>carry</em> information, like the postal service delivering a letter or an internet provider carrying packets. HHS calls these <strong>conduits</strong>: they transmit data, store it only temporarily as part of delivering it, and don't need a BAA (<a href="https://www.hhs.gov/hipaa/for-professionals/faq/can-a-csp-be-considered-to-be-a-conduit-like-the-postal-service-and-therefore-not-a-business-associate-that-must-comply-with-the-hipaa-rules/index.html">HHS guidance</a>).</p>
+<p>HIPAA requires a Business Associate Agreement (BAA) with vendors that create, receive, maintain or transmit patient information on a healthcare provider's behalf. It also recognizes services that only <em>carry</em> information, like the postal service delivering a letter or an internet provider carrying packets. HHS calls these <strong>conduits</strong>: services that only transmit data, storing it at most temporarily as part of delivering it, aren't business associates and don't need a BAA (<a href="https://www.federalregister.gov/documents/2013/01/25/2013-01073/modifications-to-the-hipaa-privacy-security-enforcement-and-breach-notification-rules-under-the">HIPAA Omnibus Rule, 78 FR 5566</a>). HHS reads the exception narrowly: it doesn't cover services that store or maintain patient data, even encrypted (<a href="https://www.hhs.gov/hipaa/for-professionals/faq/can-a-csp-be-considered-to-be-a-conduit-like-the-postal-service-and-therefore-not-a-business-associate-that-must-comply-with-the-hipaa-rules/index.html">HHS FAQ</a>). That's why HipaaRTC stores nothing.</p>
 <p>HipaaRTC's peer-to-peer service is built to be a conduit:</p>
 <ul>
 <li>Audio, video and chat travel directly between the two browsers, encrypted. When a relay is needed, it forwards encrypted packets it can't read.</li>
 <li>Our server only passes connection-setup messages between the two browsers (including the network addresses needed to route the call), in memory, and keeps nothing once they're delivered.</li>
 <li>We don't see, record or store call content, and we don't know who is on a call.</li>
 </ul>
-<p>So using HipaaRTC for peer-to-peer video visits doesn't automatically require a BAA. As with any vendor, your organization decides how it fits your HIPAA program. And no product makes an app "HIPAA compliant" by itself; there's no official HIPAA certification.</p>
+<p>That's why we believe using HipaaRTC for peer-to-peer video visits doesn't automatically require a BAA. As with any vendor, your organization decides how it fits your HIPAA program. And no product makes an app "HIPAA compliant" by itself; there's no official HIPAA certification.</p>
 <h3 id="accounts">HipaaRTC accounts (coming soon)</h3>
-<p>Accounts add features where our servers do more than carry encrypted traffic: group calls, media routed through our servers, recording and other advanced features. Because that goes beyond a conduit, accounts come with a BAA. <a href="/signup">Get notified</a>.</p>
+<p>Accounts add features where our servers do more than carry encrypted traffic: group calls, media routed through our servers, recording and other advanced features. Because that goes beyond a conduit, accounts come with a BAA. <a href="/signup">Learn more</a>.</p>
 
 <h2 id="protection">How calls are protected</h2>
 <div class="scroll"><table>
@@ -45,7 +45,8 @@
 <tr><th>Data</th><th>Stored?</th></tr>
 <tr><td>Video, audio, chat</td><td><strong>Never.</strong> It doesn't pass through our server in readable form.</td></tr>
 <tr><td>Connection-setup messages (which include network addresses)</td><td>No. Relayed in memory, then discarded.</td></tr>
-<tr><td>Room IDs, IP addresses, page URLs</td><td>No. Not logged or stored by us (see Cloudflare below).</td></tr>
+<tr><td>Room IDs</td><td>Never sent to us. The SDK sends only a one-way SHA-256 hash of the room ID.</td></tr>
+<tr><td>IP addresses, page URLs</td><td>No. Not logged or stored by us (see Cloudflare below).</td></tr>
 <tr><td>Usage counts</td><td>Yes, anonymous and aggregated: per day, per website domain, client type (browser or AI crawler), country, number and length of calls. Kept 13 months.</td></tr>
 <tr><td>Accounts, cookies, analytics scripts</td><td>None.</td></tr>
 </table></div>
@@ -76,7 +77,7 @@
 <li><strong>Fingerprint trust.</strong> The two browsers trust the encryption fingerprints our server relays. A compromised signaling server could try to intercept a call. Verification with a secret that never leaves the visit link is on the roadmap.</li>
 <li><strong>Link-based access.</strong> Anyone with a visit link can join, up to two people. Authenticating participants is up to your app.</li>
 <li><strong>No participant identity.</strong> HipaaRTC doesn't know who is in a call, by design.</li>
-<li><strong>Relay is a free trial per website.</strong> After it, calls still connect peer-to-peer, but some strict networks need the relay. <a href="/signup">Details</a>.</li>
+<li><strong>Relay is a free trial per website.</strong> After it, calls still connect peer-to-peer, but some strict networks need the relay. The trial is tracked by the website's Origin header, so it's best-effort. <a href="/signup">Details</a>.</li>
 <li><strong>Not for emergencies.</strong> Don't rely on HipaaRTC for emergency care. Call your local emergency number.</li>
 </ul>
 

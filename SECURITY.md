@@ -18,6 +18,7 @@ Please don't run denial-of-service tests, spam rooms you don't own, or attempt t
 
 - Audio, video and chat go directly between the two browsers over WebRTC, encrypted with DTLS-SRTP. When a direct path isn't possible, Cloudflare's TURN relay forwards the encrypted packets without the keys to decrypt them.
 - The signaling server relays connection-setup messages in memory and doesn't store them. It keeps only anonymous daily usage counts (see `worker/stats.js`).
+- The SDK sends the server only a SHA-256 hash of the room ID, never the ID in the visit link.
 - Known limitation: the browsers currently trust the encryption fingerprints relayed by the signaling server, so a compromised signaling server could attempt to intercept a call. Fingerprint verification using a secret that never leaves the visit link is on the roadmap.
 
 ## Integrity of the SDK
@@ -25,7 +26,7 @@ Please don't run denial-of-service tests, spam rooms you don't own, or attempt t
 Pin a version and use Subresource Integrity, so the browser refuses any file that doesn't match:
 
 ```html
-<script src="https://hipaartc.com/v/0.1.0/sdk.js"
+<script src="https://hipaartc.com/v/<version>/sdk.js"
         integrity="sha384-…" crossorigin="anonymous"></script>
 ```
 

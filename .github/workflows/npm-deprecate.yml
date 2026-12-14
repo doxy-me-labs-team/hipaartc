@@ -1,0 +1,27 @@
+name: Deprecate an npm version
+
+# Manual: marks one published version as deprecated (it stays installable,
+# but npm warns and hides it). Needs the NPM_TOKEN repo secret.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version to deprecate
+        required: true
+        default: 0.0.0-stage
+      message:
+        description: Deprecation message
+        required: true
+        default: Placeholder created by npm staged publishing. Install the latest version.
+
+jobs:
+  deprecate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          registry-url: https://registry.npmjs.org
+      - run: npm deprecate "hipaartc@${{ inputs.version }}" "${{ inputs.message }}"
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}

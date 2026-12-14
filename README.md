@@ -7,7 +7,9 @@ WebRTC backend for telehealth apps. Clinicians (or their AI coding tools) write 
 ```html
 <video id="me" autoplay playsinline muted></video>
 <video id="them" autoplay playsinline></video>
-<script src="https://YOUR_HOST/sdk.js"></script>
+<script src="https://hipaartc.com/v/<version>/sdk.js"
+        integrity="sha384-…" crossorigin="anonymous"></script>
+<!-- current version + hash: https://hipaartc.com/llms.txt, or npm install hipaartc -->
 <script>
   const roomId = location.hash.slice(1) || HipaaRTC.createRoomId();
   location.hash = roomId;

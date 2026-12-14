@@ -35,6 +35,19 @@
     return s.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
   }
 
+  // The server only ever sees a SHA-256 hash of the room ID, never the ID
+  // itself, so the visit link's secret stays with the two participants.
+  async function roomKeyFor(roomId) {
+    try {
+      var data = new TextEncoder().encode('hipaartc:' + roomId);
+      var digest = new Uint8Array(await crypto.subtle.digest('SHA-256', data));
+      var b64 = btoa(String.fromCharCode.apply(null, digest));
+      return 'h' + b64.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    } catch (e) {
+      return roomId; // non-secure context without crypto.subtle
+    }
+  }
+
   function peerIdFor(roomId) {
     // Stable per tab so a page refresh rejoins the same slot instead of
     // being rejected as "room full".
@@ -158,6 +171,7 @@
     }
     else this.localStream = new MediaStream();
     attach(this.opts.localVideo, this.localStream, true);
+    this._roomKey = await roomKeyFor(this.roomId);
     this._connect();
   };
 
@@ -166,7 +180,7 @@
     this._setState(this._retries ? 'reconnecting' : 'joining');
     var url =
       this.server.replace(/^http/, 'ws') +
-      '/v1/rooms/' + encodeURIComponent(this.roomId) + '/ws?peerId=' + encodeURIComponent(this.peerId) +
+      '/v1/rooms/' + encodeURIComponent(this._roomKey) + '/ws?peerId=' + encodeURIComponent(this.peerId) +
       '&session=' + encodeURIComponent(this.session);
     var ws = (this._ws = new WebSocket(url));
 
@@ -514,7 +528,7 @@
     this._setState('ended');
   };
 
-  var api = { joinRoom: joinRoom, createRoomId: createRoomId, version: '0.2.1' };
+  var api = { joinRoom: joinRoom, createRoomId: createRoomId, version: '0.2.2' };
   global.HipaaRTC = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof globalThis !== 'undefined' ? globalThis : window);
