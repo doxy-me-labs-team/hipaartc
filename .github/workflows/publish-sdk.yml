@@ -1,0 +1,22 @@
+name: Publish SDK to npm
+
+# Manual only: Actions → "Publish SDK to npm" → Run workflow.
+# Bump sdk/package.json "version" first. Needs the NPM_TOKEN repo secret.
+on:
+  workflow_dispatch:
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          registry-url: https://registry.npmjs.org
+      - run: node build.mjs
+        working-directory: sdk
+      - run: npm publish --access public
+        working-directory: sdk
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}

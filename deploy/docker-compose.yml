@@ -1,0 +1,39 @@
+# Production: one Linux VM with a public IP runs everything.
+#   cp deploy/.env.example deploy/.env  # fill it in
+#   docker compose -f deploy/docker-compose.yml --env-file deploy/.env up -d
+services:
+  signaling:
+    build: ..
+    restart: unless-stopped
+    environment:
+      PUBLIC_URL: https://${DOMAIN}
+      TURN_SECRET: ${TURN_SECRET:?set TURN_SECRET}
+      TURN_URLS: turn:${DOMAIN}:3478?transport=udp,turn:${DOMAIN}:3478?transport=tcp
+      TRUST_PROXY: "1"
+    expose: ["8080"]
+
+  caddy:
+    image: caddy:2.8
+    restart: unless-stopped
+    ports: ["80:80", "443:443"]
+    environment:
+      DOMAIN: ${DOMAIN:?set DOMAIN}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+    depends_on: [signaling]
+
+  coturn:
+    image: coturn/coturn:4.6
+    restart: unless-stopped
+    network_mode: host   # TURN needs the real public IP and a UDP port range
+    volumes: ["./coturn/turnserver.conf:/etc/coturn/turnserver.conf:ro"]
+    command:
+      - -c
+      - /etc/coturn/turnserver.conf
+      - --static-auth-secret=${TURN_SECRET}
+      - --realm=${DOMAIN}
+      - --external-ip=${PUBLIC_IP:?set PUBLIC_IP}
+
+volumes:
+  caddy_data:

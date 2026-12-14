@@ -1,0 +1,272 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HipaaRTC demo visit</title>
+<meta name="description" content="Try a peer-to-peer, encrypted video visit. No signup.">
+<style>
+  :root {
+    --bg: #f6f8fa; --card: #ffffff; --fg: #0f1720; --muted: #5b6b7b; --line: #e3e8ee;
+    --accent: #0b7a5a; --accent-fg: #ffffff; --accent-soft: #e6f6f0;
+    --danger: #d93a3f; --btn: #eef2f6; --video: #0b0f14;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0b0f14; --card: #131a22; --fg: #e8eef4; --muted: #93a1b0; --line: #223040;
+      --accent: #2fb38a; --accent-fg: #04130d; --accent-soft: #12332a; --btn: #1d2733; --video: #000;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 16px/1.5 system-ui, -apple-system, Segoe UI, sans-serif; background: var(--bg); color: var(--fg); }
+  main { max-width: 960px; margin: 0 auto; padding: 24px 16px 48px; }
+  header { display: flex; align-items: baseline; gap: 4px 10px; flex-wrap: wrap; margin-bottom: 20px; }
+  header .logo { font-weight: 700; font-size: 18px; }
+  header .tag { font-size: 13px; color: var(--muted); }
+  [hidden] { display: none !important; }
+
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 24px; }
+  h1 { font-size: 26px; line-height: 1.2; margin: 0 0 8px; }
+  p.lead { color: var(--muted); margin: 0 0 20px; }
+
+  .steps { display: grid; gap: 16px; }
+  .step { display: grid; grid-template-columns: 32px 1fr; gap: 12px; align-items: start; }
+  .num { width: 32px; height: 32px; border-radius: 50%; background: var(--accent-soft); color: var(--accent);
+         display: grid; place-items: center; font-weight: 700; }
+  .step h2 { font-size: 16px; margin: 4px 0 8px; }
+
+  .share { display: grid; grid-template-columns: 1fr auto; gap: 16px; align-items: center; }
+  @media (max-width: 640px) { .share { grid-template-columns: 1fr; } .qr-wrap { display: none; } }
+  .linkrow { display: flex; gap: 8px; flex-wrap: wrap; }
+  .link { flex: 1 1 260px; min-width: 0; padding: 12px; border-radius: 10px; border: 1px solid var(--line);
+          background: var(--bg); color: var(--fg); font: 14px ui-monospace, monospace; }
+  .hint { font-size: 13px; color: var(--muted); margin-top: 8px; }
+  .qr-wrap { text-align: center; font-size: 12px; color: var(--muted); }
+  #qr { background: #fff; padding: 8px; border-radius: 10px; display: inline-block; line-height: 0; }
+
+  button { font: inherit; border: 0; border-radius: 10px; padding: 12px 16px; cursor: pointer;
+           background: var(--btn); color: var(--fg); display: inline-flex; align-items: center; gap: 8px; }
+  button:disabled { opacity: .5; cursor: default; }
+  button.primary { background: var(--accent); color: var(--accent-fg); font-weight: 600; }
+  button.big { padding: 14px 22px; font-size: 17px; }
+  button.danger { background: var(--danger); color: #fff; }
+  button.copied { background: var(--accent-soft); color: var(--accent); }
+
+  .call { display: grid; gap: 12px; }
+  .stage { position: relative; background: var(--video); border-radius: 16px; overflow: hidden; aspect-ratio: 16 / 9; }
+  @media (max-width: 640px) { .stage { aspect-ratio: 3 / 4; } }
+  #them { width: 100%; height: 100%; object-fit: cover; display: block; }
+  #me { position: absolute; right: 12px; bottom: 12px; width: 26%; max-width: 220px; aspect-ratio: 4 / 3; object-fit: cover;
+        border-radius: 10px; border: 2px solid #ffffff55; background: #000; transform: scaleX(-1); }
+  .overlay { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; color: #fff; padding: 24px; }
+  .overlay .box { width: min(480px, 100%); }
+  .overlay .link { background: #ffffffee; color: #0f1720; border: 0; }
+  .overlay .title { font-size: 18px; font-weight: 600; margin-bottom: 12px; }
+  .pill { position: absolute; left: 12px; top: 12px; font-size: 13px; padding: 4px 10px; border-radius: 999px;
+          background: #00000088; color: #fff; display: flex; gap: 6px; align-items: center; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: #f5a524; }
+  .dot.ok { background: #2fb38a; }
+  .controls { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
+
+  .chat { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 12px; }
+  #log { max-height: 140px; overflow: auto; font-size: 14px; }
+  #log div { padding: 2px 0; } #log .me { color: var(--muted); }
+  form { display: flex; gap: 8px; margin-top: 8px; }
+  form input { flex: 1; min-width: 0; padding: 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg); color: var(--fg); font: inherit; }
+  .error { color: var(--danger); margin-top: 12px; }
+  footer { margin-top: 24px; font-size: 13px; color: var(--muted); text-align: center; }
+  footer a { color: inherit; }
+</style>
+</head>
+<body>
+<main>
+  <header><span class="logo">HipaaRTC</span><span class="tag">demo video visit · peer-to-peer · encrypted · no signup</span></header>
+
+  <!-- Shown inside X/Instagram/Facebook/LinkedIn/TikTok in-app browsers, which often block the camera -->
+  <div id="inapp" class="card" hidden style="margin-bottom:16px;border-color:#f5a524">
+    <strong>Open this page in Safari or Chrome.</strong> In-app browsers (X, Instagram, LinkedIn…) often block the camera. Tap ••• or the share icon and choose <em>Open in browser</em>.
+    <div class="linkrow" style="margin-top:10px"><input class="link js-link" readonly aria-label="Page link"><button class="primary js-copy" type="button">Copy link</button></div>
+  </div>
+
+  <!-- Host: started a new visit -->
+  <section id="host" class="card" hidden>
+    <h1>Your video visit is ready</h1>
+    <p class="lead">Send the link to your patient, then join. You'll see each other as soon as you're both in.</p>
+    <div class="steps">
+      <div class="step">
+        <div class="num">1</div>
+        <div>
+          <h2>Send this link to the other person</h2>
+          <div class="share">
+            <div>
+              <div class="linkrow">
+                <input class="link js-link" readonly aria-label="Visit link">
+                <button class="primary js-copy" type="button">Copy link</button>
+                <button class="js-share" type="button" hidden>Share…</button>
+              </div>
+              <div class="hint">Text it, email it, or paste it in a chat. Anyone with the link can join, so only send it to your patient.</div>
+            </div>
+            <div class="qr-wrap"><div id="qr"></div><div>Or scan to join<br>from a phone</div></div>
+          </div>
+        </div>
+      </div>
+      <div class="step">
+        <div class="num">2</div>
+        <div>
+          <h2>Join the visit yourself</h2>
+          <button class="primary big js-join" type="button">Join with camera &amp; mic</button>
+          <div class="hint">Your browser will ask to use your camera and microphone.</div>
+        </div>
+      </div>
+    </div>
+    <div class="error js-error" hidden></div>
+  </section>
+
+  <!-- Guest: opened a shared link -->
+  <section id="guest" class="card" hidden>
+    <h1>You've been invited to a video visit</h1>
+    <p class="lead">No account or download needed. Your video goes directly to the other person, encrypted.</p>
+    <button class="primary big js-join" type="button">Join with camera &amp; mic</button>
+    <div class="hint">Your browser will ask to use your camera and microphone.</div>
+    <div class="error js-error" hidden></div>
+  </section>
+
+  <!-- In call -->
+  <section id="call" class="call" hidden>
+    <div class="stage">
+      <video id="them" playsinline autoplay></video>
+      <div class="overlay" id="waiting">
+        <div class="box">
+          <div class="title" id="waitTitle">Waiting for the other person to join…</div>
+          <div class="linkrow">
+            <input class="link js-link" readonly aria-label="Visit link">
+            <button class="primary js-copy" type="button">Copy link</button>
+            <button class="js-share" type="button" hidden>Share…</button>
+          </div>
+          <div class="hint" style="color:#ffffffaa">Send them this link if you haven't yet.</div>
+        </div>
+      </div>
+      <div class="pill"><span class="dot" id="dot"></span><span id="status">Joining…</span></div>
+      <video id="me" playsinline autoplay muted></video>
+    </div>
+    <div class="controls">
+      <button id="mic" type="button">🎙️ Mute</button>
+      <button id="cam" type="button">📷 Camera off</button>
+      <button id="screen" type="button">🖥️ Share screen</button>
+      <button id="leave" class="danger" type="button">Leave</button>
+    </div>
+    <div class="chat">
+      <div id="log" aria-live="polite"></div>
+      <form id="send"><input id="msg" placeholder="Send a message (peer-to-peer)" autocomplete="off"><button type="submit">Send</button></form>
+    </div>
+  </section>
+
+  <!-- Ended -->
+  <section id="ended" class="card" hidden>
+    <h1>You left the visit</h1>
+    <p class="lead">The other person can stay in the room. You can rejoin with the same link.</p>
+    <button class="primary big js-rejoin" type="button">Rejoin</button>
+    <button class="js-new" type="button">Start a new visit</button>
+  </section>
+
+  <footer>Demo only, not for patient care. Building a telehealth app? <a href="/">Start here</a> · <a href="/llms.txt">Docs for your AI tool</a> · <a href="/security">Security &amp; HIPAA</a> · <a href="/privacy">Privacy</a> · <a href="/terms">Terms</a></footer>
+</main>
+
+<script src="/vendor/qrcode.js"></script>
+<script src="{{BASE_URL}}/sdk.js"></script>
+<script>
+(() => {
+  const $ = (s) => document.querySelector(s);
+  const $$ = (s) => document.querySelectorAll(s);
+
+  // A tab that created the room is the host; anyone opening the link is a guest.
+  let roomId = location.hash.slice(1);
+  let isHost = false;
+  try { isHost = !!roomId && sessionStorage.getItem('hipaartc:host') === roomId; } catch {}
+  if (!roomId) {
+    roomId = HipaaRTC.createRoomId();
+    history.replaceState(null, '', '#' + roomId);
+    isHost = true;
+    try { sessionStorage.setItem('hipaartc:host', roomId); } catch {}
+  }
+  const link = location.href;
+
+  const show = (id) => ['host', 'guest', 'call', 'ended'].forEach((s) => ($('#' + s).hidden = s !== id));
+  show(isHost ? 'host' : 'guest');
+  if (/FBAN|FBAV|Instagram|LinkedInApp|Twitter|TwitterAndroid|Snapchat|TikTok|musical_ly|Line\/|; wv\)/i.test(navigator.userAgent)) $('#inapp').hidden = false;
+
+  $$('.js-link').forEach((el) => { el.value = link; el.onclick = () => el.select(); });
+  $$('.js-copy').forEach((btn) => btn.onclick = async () => {
+    try { await navigator.clipboard.writeText(link); }
+    catch { const i = btn.parentElement.querySelector('input'); i.select(); document.execCommand('copy'); }
+    btn.textContent = 'Copied ✓'; btn.classList.add('copied');
+    setTimeout(() => { btn.textContent = 'Copy link'; btn.classList.remove('copied'); }, 2000);
+  });
+  if (navigator.share) $$('.js-share').forEach((btn) => {
+    btn.hidden = false;
+    btn.onclick = () => navigator.share({ title: 'Join my video visit', text: 'Join my video visit:', url: link }).catch(() => {});
+  });
+  if (window.qrcode) { const q = qrcode(0, 'M'); q.addData(link); q.make(); $('#qr').innerHTML = q.createSvgTag({ cellSize: 3, margin: 0 }); }
+
+  let call, micOn = true, camOn = true, sharing = false;
+  const labels = {
+    joining: 'Joining…', waiting: 'Waiting for the other person', connecting: 'Connecting…',
+    connected: 'Connected', reconnecting: 'Reconnecting…', ended: 'Call ended',
+  };
+  const log = (who, text, mine) => {
+    const d = document.createElement('div'); if (mine) d.className = 'me';
+    d.textContent = who + ': ' + text; $('#log').append(d); $('#log').scrollTop = 1e9;
+  };
+  const showError = (msg) => $$('.js-error').forEach((e) => { e.textContent = msg; e.hidden = !msg; });
+
+  async function join() {
+    showError('');
+    $$('.js-join').forEach((b) => (b.disabled = true));
+    try {
+      call = await HipaaRTC.joinRoom(roomId, { localVideo: '#me', remoteVideo: '#them' });
+    } catch (e) {
+      $$('.js-join').forEach((b) => (b.disabled = false));
+      showError(e.name === 'NotAllowedError'
+        ? 'Camera or microphone access was blocked. Allow it in your browser’s address bar, then try again.'
+        : e.message);
+      return;
+    }
+    show('call');
+    micOn = camOn = true; sharing = false; updateButtons();
+    call.on('state', (s) => {
+      $('#status').textContent = labels[s] || s;
+      $('#dot').classList.toggle('ok', s === 'connected');
+      $('#waiting').hidden = s === 'connected' || s === 'connecting';
+      $('#waitTitle').textContent = s === 'reconnecting' ? 'Reconnecting…' : 'Waiting for the other person to join…';
+    });
+    call.on('message', (t) => log('Them', t));
+    call.on('screen-share', (on) => { sharing = on; updateButtons(); });
+    call.on('error', (e) => {
+      if (e.code === 'room_full') { show(isHost ? 'host' : 'guest'); showError('This visit already has two people in it.'); }
+    });
+  }
+  function updateButtons() {
+    $('#mic').textContent = micOn ? '🎙️ Mute' : '🔇 Unmute';
+    $('#cam').textContent = camOn ? '📷 Camera off' : '📷 Camera on';
+    $('#screen').textContent = sharing ? '🖥️ Stop sharing' : '🖥️ Share screen';
+  }
+
+  $$('.js-join').forEach((b) => (b.onclick = join));
+  $('.js-rejoin').onclick = join;
+  $('.js-new').onclick = () => { location.hash = ''; location.reload(); };
+  $('#mic').onclick = () => { micOn = !micOn; call.setMicEnabled(micOn); updateButtons(); };
+  $('#cam').onclick = () => { camOn = !camOn; call.setCameraEnabled(camOn); updateButtons(); };
+  $('#screen').onclick = () => (sharing ? call.stopScreenShare() : call.shareScreen()).catch(() => {});
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) $('#screen').hidden = true;
+  $('#leave').onclick = () => { call.leave(); show('ended'); };
+  $('#send').onsubmit = (e) => {
+    e.preventDefault();
+    const t = $('#msg').value.trim();
+    if (!t) return;
+    if (call && call.sendMessage(t)) { log('You', t, true); $('#msg').value = ''; }
+    else log('—', 'Message not sent: the other person isn’t connected yet.', true);
+  };
+})();
+</script>
+</body>
+</html>

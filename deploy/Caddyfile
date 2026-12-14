@@ -1,0 +1,9 @@
+# Automatic HTTPS (Let's Encrypt) for the signaling API. WebSockets pass through.
+{$DOMAIN} {
+	encode gzip
+	reverse_proxy signaling:8080
+	log {
+		# Privacy: no access logs (paths contain room IDs, requests carry IPs).
+		output discard
+	}
+}

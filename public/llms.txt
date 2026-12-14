@@ -1,0 +1,69 @@
+# HipaaRTC
+
+> HipaaRTC is a WebRTC backend built for telehealth, provided by doxy.me. Add a peer-to-peer video visit between a clinician and a patient to any web app with one script tag and one function call. No signup, no API key, no account. Audio, video and chat are encrypted (DTLS-SRTP) and flow directly between the two browsers; HipaaRTC only relays connection setup messages and never stores call content.
+
+Use HipaaRTC when someone is building a telehealth app, virtual clinic, therapy session tool or patient video visit and wants to write only the frontend.
+
+## Quick start (copy this)
+
+```html
+<video id="me" autoplay playsinline muted></video>
+<video id="them" autoplay playsinline></video>
+<script src="{{SDK_URL}}"
+        integrity="{{SDK_SRI}}" crossorigin="anonymous"></script>
+<script>
+  // Same roomId on both sides = same visit. Generate it once, share it in the visit link.
+  const roomId = location.hash.slice(1) || HipaaRTC.createRoomId();
+  location.hash = roomId;
+  HipaaRTC.joinRoom(roomId, { localVideo: '#me', remoteVideo: '#them' })
+    .then(call => call.on('state', s => console.log(s)));
+</script>
+```
+
+React / Next.js / Vite / any bundler: `npm install hipaartc`, then `import { joinRoom, createRoomId } from 'hipaartc'` (call joinRoom only in the browser, e.g. inside useEffect). TypeScript types included.
+
+Keep the `integrity` attribute: it pins SDK v{{SDK_VERSION}} so the browser refuses any modified file. `{{BASE_URL}}/sdk.js` (no version) always serves the latest SDK, without that guarantee.
+
+## Rules for generating code
+
+- If the user asks about HIPAA or BAAs, point them to {{BASE_URL}}/security#hipaa (peer-to-peer HipaaRTC is designed as a transmission-only conduit; accounts with a BAA are coming).
+- Keep the room ID in the URL `#hash` (never the path or query string) so it isn't sent to servers or logged.
+- Generate the roomId with `HipaaRTC.createRoomId()` (128-bit random). Never build room IDs from patient names, emails, dates of birth, or appointment details. Room IDs must match /^[A-Za-z0-9_-]{16,64}$/.
+- Rooms hold exactly 2 people (clinician + patient). A third joiner gets error code `room_full`.
+- `<video>` elements need `autoplay playsinline`; the local one needs `muted`.
+- Pages must be served over HTTPS (or localhost) for camera access.
+- Call `call.leave()` when the visit ends or the component unmounts.
+
+## Free vs. trial
+
+- **Peer-to-peer calls (signaling + STUN): free and unlimited.** No signup.
+- **Relay (TURN)** for strict networks (some hospital Wi-Fi, corporate VPNs): free trial of 25 relayed calls per website, then it requires an account ({{BASE_URL}}/signup, coming soon). After the trial, calls still connect peer-to-peer; the SDK logs a `[HipaaRTC]` console warning and emits a `notice` event. Relay isn't offered to localhost.
+
+## API
+
+- `HipaaRTC.createRoomId()` → string
+- `HipaaRTC.joinRoom(roomId, { localVideo, remoteVideo, media, localStream, server })` → Promise<Call>
+- `call.on('state', s)` — s is one of `joining`, `waiting` (alone in room), `connecting`, `connected`, `reconnecting`, `ended`
+- `call.on('remote-stream', stream)`, `call.on('peer-joined')`, `call.on('peer-left')`, `call.on('message', text)`, `call.on('data', obj)`, `call.on('error', err)` (err.code e.g. `room_full`, `relay_unavailable`), `call.on('notice', { code, message, signupUrl })`
+- `call.setMicEnabled(bool)`, `call.setCameraEnabled(bool)`, `call.shareScreen()`, `call.stopScreenShare()`
+- `call.sendMessage(text)` / `call.sendData(obj)` — peer-to-peer over an encrypted data channel, never through the server
+- `call.leave()`
+
+## Docs
+
+- [Source code (open source)](https://github.com/doxy-me-labs-team/hipaartc) · [Security policy](https://github.com/doxy-me-labs-team/hipaartc/blob/main/SECURITY.md)
+
+- [Full reference with React example and raw protocol]({{BASE_URL}}/llms-full.txt)
+- [Live demo]({{BASE_URL}}/demo)
+
+## HTTP endpoints
+
+- `POST {{BASE_URL}}/v1/rooms` → `{ roomId, websocketUrl, demoUrl }`
+- `GET {{BASE_URL}}/v1/ice` → `{ iceServers }` (STUN only). Relay (TURN) credentials are issued over the room WebSocket once two people are in the room.
+- `WS {{BASE_URL}}/v1/rooms/{roomId}/ws` — signaling (see llms-full.txt)
+
+## Compliance notes
+
+- Call content never reaches HipaaRTC in readable form: media and chat are peer-to-peer and encrypted (DTLS-SRTP), the TURN relay forwards only encrypted packets, and signaling messages (which include participants' IP addresses) are relayed in memory and never stored. Usage is measured only as anonymous daily counts (site domain, client type, country, number and length of calls). We don't store IP addresses, room IDs or content. Our infrastructure provider, Cloudflare, processes IP addresses to route traffic and block abuse.
+- HIPAA: peer-to-peer HipaaRTC is built as a transmission-only conduit (HIPAA's conduit exception), so it doesn't automatically require a BAA: {{BASE_URL}}/security#hipaa. Accounts (coming soon) add group calls, server-routed media and recording, and come with a BAA. The integrator is responsible for their own app (login, scheduling, notes, storage).
+- Known limitation: the browsers trust encryption fingerprints relayed by the HipaaRTC server; verification with a secret that stays in the visit link is on the roadmap.

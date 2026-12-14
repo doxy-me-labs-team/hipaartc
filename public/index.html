@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HipaaRTC · Video visits for telehealth apps, no signup</title>
+<meta name="description" content="Add peer-to-peer, encrypted video visits to any telehealth app with one script tag. No signup, no API key, no call content stored. Built for AI coding tools.">
+<link rel="canonical" href="{{BASE_URL}}/">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="alternate" type="text/plain" href="/llms.txt" title="llms.txt">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="HipaaRTC">
+<meta property="og:url" content="{{BASE_URL}}/">
+<meta property="og:title" content="HipaaRTC: video visits for telehealth apps, no signup">
+<meta property="og:description" content="Peer-to-peer, encrypted video in one script tag. No call content stored. Your AI coding tool already knows how to use it.">
+<meta property="og:image" content="{{BASE_URL}}/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="HipaaRTC: peer-to-peer video visits for telehealth apps">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="HipaaRTC: video visits for telehealth apps, no signup">
+<meta name="twitter:description" content="Peer-to-peer, encrypted video in one script tag. No call content stored. Your AI coding tool already knows how to use it.">
+<meta name="twitter:image" content="{{BASE_URL}}/og.png">
+<link rel="stylesheet" href="/_style.css">
+<style>
+  main{max-width:720px;padding-top:56px}
+  h1{font-size:34px;margin-bottom:6px}
+  .lead{margin-bottom:24px}
+  pre{margin:20px 0}
+  ul.links{list-style:none;padding:0;margin:20px 0 0;display:flex;gap:8px 18px;flex-wrap:wrap}
+</style>
+</head>
+<body><main>
+<h1>HipaaRTC</h1>
+<p class="lead">Peer-to-peer video visits for telehealth apps. One script tag. No signup.</p>
+<pre tabindex="0" aria-label="Example code"><code>&lt;video id="me" autoplay playsinline muted&gt;&lt;/video&gt;
+&lt;video id="them" autoplay playsinline&gt;&lt;/video&gt;
+&lt;script src="{{SDK_URL}}"
+        integrity="{{SDK_SRI}}" crossorigin="anonymous"&gt;&lt;/script&gt;
+&lt;script&gt;
+  const roomId = location.hash.slice(1) || HipaaRTC.createRoomId();
+  location.hash = roomId; // share this link with the patient
+  HipaaRTC.joinRoom(roomId, { localVideo: '#me', remoteVideo: '#them' });
+&lt;/script&gt;</code></pre>
+<p>Building with an AI tool? Tell it: <em>&ldquo;Use HipaaRTC for the video. Docs: {{BASE_URL}}/llms.txt&rdquo;</em></p>
+<ul class="links">
+  <li><a href="/demo">Try the demo</a></li>
+  <li><a href="/llms.txt">llms.txt</a></li>
+  <li><code>npm install hipaartc</code></li>
+  <li><a href="https://github.com/doxy-me-labs-team/hipaartc">GitHub</a></li>
+  <li><a href="/security">Security &amp; HIPAA</a></li>
+</ul>
+<footer>Provided by doxy.me · <a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="/.well-known/security.txt">Security contact</a></footer>
+</main></body></html>

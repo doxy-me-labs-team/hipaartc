@@ -1,0 +1,25 @@
+{
+  "name": "hipaartc",
+  "version": "0.1.0",
+  "description": "Open-source WebRTC backend for telehealth apps. Peer-to-peer, encrypted video visits with no signup: drop in one script tag.",
+  "type": "module",
+  "main": "server/index.js",
+  "scripts": {
+    "start": "node server/index.js",
+    "dev": "node --watch server/index.js",
+    "test": "node --test test/*.test.js",
+    "test:e2e": "node test/e2e/call.mjs http://localhost:8080",
+    "cf:dev": "wrangler dev --port 8787",
+    "cf:deploy": "wrangler deploy"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  },
+  "license": "MIT",
+  "devDependencies": {
+    "wrangler": "^4.173.1"
+  }
+}

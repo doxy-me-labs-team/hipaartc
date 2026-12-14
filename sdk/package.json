@@ -1,0 +1,48 @@
+{
+  "name": "hipaartc",
+  "version": "0.2.1",
+  "description": "Peer-to-peer, encrypted video visits for telehealth apps. No signup, no API key. Backend hosted at hipaartc.com.",
+  "keywords": [
+    "telehealth",
+    "telemedicine",
+    "hipaa",
+    "webrtc",
+    "video-call",
+    "video-chat",
+    "healthcare",
+    "virtual-visit",
+    "p2p",
+    "turn"
+  ],
+  "homepage": "https://hipaartc.com",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/doxy-me-labs-team/hipaartc.git",
+    "directory": "sdk"
+  },
+  "bugs": {
+    "url": "https://github.com/doxy-me-labs-team/hipaartc/issues"
+  },
+  "author": "doxy.me",
+  "license": "MIT",
+  "type": "module",
+  "main": "./dist/index.cjs",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "require": "./dist/index.cjs"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "sideEffects": false,
+  "scripts": {
+    "build": "node build.mjs",
+    "prepublishOnly": "node build.mjs"
+  }
+}

@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Security and HIPAA · HipaaRTC</title>
+<meta name="description" content="How HipaaRTC protects video visits, what it stores, its subprocessors, known limitations, and where it fits in your HIPAA program.">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/_style.css">
+</head>
+<body><main>
+<nav class="top"><a class="brand" href="/">HipaaRTC</a><a href="/demo">Demo</a><a href="/security">Security &amp; HIPAA</a><a href="/llms.txt">Docs</a><a href="https://github.com/doxy-me-labs-team/hipaartc">GitHub</a></nav>
+<h1>Security and HIPAA</h1>
+<p class="lead">What HipaaRTC does to protect video visits, what it can and can't see, and what stays your responsibility. If something here is wrong or unclear, <a href="/.well-known/security.txt">tell us</a>.</p>
+<p class="meta">Provided by doxy.me · Last updated December 14, 2026</p>
+
+<h2 id="summary">In one paragraph</h2>
+<p>HipaaRTC connects two browsers into a video call. Audio, video and chat go <strong>directly between the two browsers</strong>, encrypted with keys only those browsers have (see the <a href="#limitations">one caveat</a> about how those keys are verified). When a network blocks direct connections, Cloudflare's relay forwards the <strong>encrypted</strong> packets, and can't decrypt them. Our server only passes connection-setup messages between the two browsers, in memory, and stores nothing about calls. The code is <a href="https://github.com/doxy-me-labs-team/hipaartc">open source</a>.</p>
+
+<h2 id="hipaa">HIPAA and the conduit exception</h2>
+<p>HIPAA requires a Business Associate Agreement (BAA) with vendors that create, receive, maintain or transmit patient information on a healthcare provider's behalf. It also recognizes services that only <em>carry</em> information, like the postal service delivering a letter or an internet provider carrying packets. HHS calls these <strong>conduits</strong>: they transmit data, store it only temporarily as part of delivering it, and don't need a BAA (<a href="https://www.hhs.gov/hipaa/for-professionals/faq/can-a-csp-be-considered-to-be-a-conduit-like-the-postal-service-and-therefore-not-a-business-associate-that-must-comply-with-the-hipaa-rules/index.html">HHS guidance</a>).</p>
+<p>HipaaRTC's peer-to-peer service is built to be a conduit:</p>
+<ul>
+<li>Audio, video and chat travel directly between the two browsers, encrypted. When a relay is needed, it forwards encrypted packets it can't read.</li>
+<li>Our server only passes connection-setup messages between the two browsers (including the network addresses needed to route the call), in memory, and keeps nothing once they're delivered.</li>
+<li>We don't see, record or store call content, and we don't know who is on a call.</li>
+</ul>
+<p>So using HipaaRTC for peer-to-peer video visits doesn't automatically require a BAA. As with any vendor, your organization decides how it fits your HIPAA program. And no product makes an app "HIPAA compliant" by itself; there's no official HIPAA certification.</p>
+<h3 id="accounts">HipaaRTC accounts (coming soon)</h3>
+<p>Accounts add features where our servers do more than carry encrypted traffic: group calls, media routed through our servers, recording and other advanced features. Because that goes beyond a conduit, accounts come with a BAA. <a href="/signup">Get notified</a>.</p>
+
+<h2 id="protection">How calls are protected</h2>
+<div class="scroll"><table>
+<tr><th>Layer</th><th>Protection</th></tr>
+<tr><td>Audio and video</td><td>WebRTC SRTP, keys negotiated with DTLS 1.2 (ECDHE, AES-128-GCM), peer-to-peer. Measured on a live call: <code>TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256</code> / <code>AES_CM_128_HMAC_SHA1_80</code>.</td></tr>
+<tr><td>Chat and app data</td><td>WebRTC data channel over the same DTLS connection, peer-to-peer. Never sent through our server.</td></tr>
+<tr><td>Relay (TURN), when needed</td><td>Cloudflare forwards encrypted packets. It doesn't have the keys.</td></tr>
+<tr><td>Website and signaling</td><td>TLS 1.2 and 1.3 only, HSTS. Email for the domain is locked down (SPF, DMARC reject, null MX).</td></tr>
+<tr><td>The SDK itself</td><td>Versioned, never-changing files with <a href="https://developer.mozilla.org/docs/Web/Security/Subresource_Integrity">Subresource Integrity</a> hashes (the browser refuses a modified file), or install from npm.</td></tr>
+<tr><td>Our pages</td><td>Strict Content Security Policy, no third-party scripts, no cookies, can't be framed by other sites.</td></tr>
+<tr><td>Abuse</td><td>Per-IP rate limits, relay access only inside active two-person calls, daily relay budget.</td></tr>
+</table></div>
+
+<h2 id="data">What we store</h2>
+<div class="scroll"><table>
+<tr><th>Data</th><th>Stored?</th></tr>
+<tr><td>Video, audio, chat</td><td><strong>Never.</strong> It doesn't pass through our server in readable form.</td></tr>
+<tr><td>Connection-setup messages (which include network addresses)</td><td>No. Relayed in memory, then discarded.</td></tr>
+<tr><td>Room IDs, IP addresses, page URLs</td><td>No. Not logged or stored by us (see Cloudflare below).</td></tr>
+<tr><td>Usage counts</td><td>Yes, anonymous and aggregated: per day, per website domain, client type (browser or AI crawler), country, number and length of calls. Kept 13 months.</td></tr>
+<tr><td>Accounts, cookies, analytics scripts</td><td>None.</td></tr>
+</table></div>
+
+<h2 id="subprocessors">Subprocessors</h2>
+<div class="scroll"><table>
+<tr><th>Provider</th><th>What for</th><th>Data it handles</th></tr>
+<tr><td><a href="https://www.cloudflare.com/trust-hub/">Cloudflare</a></td><td>Hosting, signaling, relay (TURN), DNS, DDoS protection</td><td>IP addresses and request metadata, to route traffic and block abuse; encrypted media when the relay is used</td></tr>
+<tr><td>GitHub</td><td>Source code, builds, deploys</td><td>No user data</td></tr>
+<tr><td>npm</td><td>SDK distribution</td><td>No user data</td></tr>
+</table></div>
+<p class="meta">Cloudflare runs a global network. Call content is never stored anywhere; relayed packets go through the Cloudflare location nearest each participant.</p>
+
+<h2 id="responsibility">Shared responsibility</h2>
+<div class="scroll"><table>
+<tr><th></th><th>HipaaRTC</th><th>Your app / organization</th></tr>
+<tr><td>Encrypting calls in transit</td><td>✓</td><td></td></tr>
+<tr><td>Not storing call content</td><td>✓</td><td>Don't record without consent and proper storage</td></tr>
+<tr><td>Unguessable visit links</td><td>✓ (128-bit room IDs)</td><td>Send links only to the right patient</td></tr>
+<tr><td>Who may join</td><td></td><td>✓ Log in clinicians, verify patients as your workflow requires</td></tr>
+<tr><td>Patient records, scheduling, notes</td><td></td><td>✓</td></tr>
+<tr><td>Trackers on visit pages</td><td>None on ours</td><td>✓ Don't add analytics to visit pages</td></tr>
+<tr><td>Risk analysis, policies, training, BAAs</td><td>For our service</td><td>✓ For your organization</td></tr>
+</table></div>
+
+<h2 id="limitations">Known limitations</h2>
+<ul>
+<li><strong>Fingerprint trust.</strong> The two browsers trust the encryption fingerprints our server relays. A compromised signaling server could try to intercept a call. Verification with a secret that never leaves the visit link is on the roadmap.</li>
+<li><strong>Link-based access.</strong> Anyone with a visit link can join, up to two people. Authenticating participants is up to your app.</li>
+<li><strong>No participant identity.</strong> HipaaRTC doesn't know who is in a call, by design.</li>
+<li><strong>Relay is a free trial per website.</strong> After it, calls still connect peer-to-peer, but some strict networks need the relay. <a href="/signup">Details</a>.</li>
+<li><strong>Not for emergencies.</strong> Don't rely on HipaaRTC for emergency care. Call your local emergency number.</li>
+</ul>
+
+<h2 id="vendor-risk">For vendor-risk reviews</h2>
+<div class="scroll"><table>
+<tr><td>Breach notification</td><td>If we learn of a security incident affecting the service, we'll notify affected integrators promptly, and no later than 60 days after discovery, with what happened, what was affected and what we did. Because we don't store call content or identify integrators' users, notification goes to the integrating site's operators.</td></tr>
+<tr><td>Availability</td><td>No SLA on the free service. Calls already connected usually continue if our servers have an outage; new calls may not connect.</td></tr>
+<tr><td>Certifications</td><td>None of our own yet (no SOC 2 or HITRUST). Infrastructure runs on Cloudflare, which publishes SOC 2 Type II and ISO 27001 reports in its <a href="https://www.cloudflare.com/trust-hub/">trust hub</a>. The code is open source for review.</td></tr>
+<tr><td>Data location</td><td>Cloudflare's global network. No call content is stored anywhere; usage counts are stored by Cloudflare and kept 13 months, then deleted.</td></tr>
+<tr><td>Penetration testing</td><td>Not yet performed by a third party. Reports are welcome; see below.</td></tr>
+</table></div>
+
+<h2 id="report">Report a vulnerability</h2>
+<p>See <a href="/.well-known/security.txt">security.txt</a> and our <a href="https://github.com/doxy-me-labs-team/hipaartc/blob/main/SECURITY.md">security policy</a>. Please report privately. We acknowledge within 2 business days.</p>
+<footer><a href="/security">Security &amp; HIPAA</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="/.well-known/security.txt">Report a vulnerability</a><a href="https://github.com/doxy-me-labs-team/hipaartc">Source code</a><a href="/llms.txt">llms.txt</a></footer>
+</main></body></html>

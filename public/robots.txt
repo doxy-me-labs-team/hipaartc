@@ -1,0 +1,6 @@
+# HipaaRTC welcomes search engines and AI crawlers. Docs for AI tools: /llms.txt
+User-agent: *
+Allow: /
+Disallow: /stats
+
+Sitemap: {{BASE_URL}}/sitemap.xml

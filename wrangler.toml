@@ -1,0 +1,76 @@
+# Cloudflare deployment: Worker (HTTP + static) + Durable Objects (rooms)
+# + Cloudflare Realtime TURN. Deploy: npx wrangler deploy
+name = "hipaartc"
+main = "worker/index.js"
+compatibility_date = "2026-11-01"
+account_id = "77e43a0f5ffbd01dec91bd63f5bd528b"
+# Don't wipe variables added in the Cloudflare dashboard on deploy.
+keep_vars = true
+
+# Serve the API, SDK and llms.txt at https://hipaartc.com.
+# Wrangler creates the DNS record and certificate on deploy.
+routes = [{ pattern = "hipaartc.com", custom_domain = true }]
+
+[vars]
+PUBLIC_URL = "https://hipaartc.com"
+MAX_PEERS_PER_ROOM = "2"
+MAX_MESSAGES_PER_SECOND = "50"
+MAX_SESSION_SECONDS = "14400"
+TURN_TTL_SECONDS = "14400"
+# Secrets (dashboard or wrangler secret put): TURN_KEY_ID, TURN_KEY_API_TOKEN,
+# STATS_KEY (password for https://hipaartc.com/stats?key=…)
+
+[assets]
+directory = "./public"
+binding = "ASSETS"
+run_worker_first = true
+html_handling = "none"
+
+[[durable_objects.bindings]]
+name = "ROOMS"
+class_name = "Room"
+
+[[durable_objects.bindings]]
+name = "STATS"
+class_name = "Stats"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Room"]
+
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["Stats"]
+
+# 100 new WebSocket connections per IP per minute (clinics share one NAT IP).
+[[ratelimits]]
+name = "CONNECT_LIMITER"
+namespace_id = "1001"
+simple = { limit = 100, period = 60 }
+
+# 300 HTTP requests per IP per minute across all other endpoints.
+[[ratelimits]]
+name = "HTTP_LIMITER"
+namespace_id = "1002"
+simple = { limit = 300, period = 60 }
+
+# 20 relay (TURN) credential issuances per IP per minute.
+[[ratelimits]]
+name = "TURN_LIMITER"
+namespace_id = "1003"
+simple = { limit = 20, period = 60 }
+
+# Emergency switches: set these as plain-text variables in the Cloudflare
+# dashboard (Workers -> hipaartc -> Settings -> Variables). They take effect
+# within seconds and survive deploys (keep_vars). Don't define them here, or a
+# deploy would reset them. See docs/RUNBOOK.md.
+#   TURN_ENABLED=off           stop issuing relay credentials (calls go STUN-only)
+#   TURN_DAILY_CAP=2000        relay credentials per day before falling back to STUN
+#   BLOCKED_ORIGINS=https://x  refuse SDK/API use from specific websites
+#   STATS_ENABLED=off          stop writing usage counts
+#   TURN_TRIAL_CALLS=25        free relayed calls per website before sign-up is required
+#   TURN_UNLIMITED_ORIGINS=https://a.com,https://b.com  sites with unlimited relay (customers)
+
+# Privacy: no request logs or traces (URLs contain room IDs).
+[observability]
+enabled = false

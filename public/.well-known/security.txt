@@ -1,0 +1,5 @@
+Contact: https://github.com/doxy-me-labs-team/hipaartc/security/advisories/new
+Expires: 2027-12-31T00:00:00.000Z
+Policy: https://github.com/doxy-me-labs-team/hipaartc/blob/main/SECURITY.md
+Preferred-Languages: en
+Canonical: {{BASE_URL}}/.well-known/security.txt
