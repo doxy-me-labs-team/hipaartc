@@ -17,6 +17,15 @@ export const config = {
   // A call can't run longer than this without reconnecting.
   maxSessionSeconds: int(process.env.MAX_SESSION_SECONDS, 4 * 60 * 60),
   heartbeatSeconds: int(process.env.HEARTBEAT_SECONDS, 20),
+  // When a socket drops without a deliberate leave, wait this long for the
+  // same peer to reconnect before telling the other side it left, so a brief
+  // signaling blip doesn't tear down a call whose media is still flowing.
+  // 0 = tell them at once (old behaviour). Try 15000.
+  // Only applies to SDK 0.2.4+ clients.
+  peerLeftGraceMs: int(process.env.PEER_LEFT_GRACE_MS, 15000),
+  // enforce | log | off: SDK 0.2.4+ must show its reconnect token to take
+  // over its own slot (stops eviction by anyone who learns a peerId).
+  reconnectToken: (process.env.RECONNECT_TOKEN || 'enforce').toLowerCase(),
 
   // ICE. STUN is always offered. TURN is offered when TURN_SECRET is set
   // (coturn `use-auth-secret` / `static-auth-secret`).

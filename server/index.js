@@ -24,6 +24,9 @@ export function createServer(config = defaultConfig) {
   const rooms = new Rooms();
   const connectionsPerIp = new Map();
   const stats = { connections: 0, signalsRelayed: 0 };
+  // Held peer-left notices (see peerLeftGraceMs in config.js), in memory only.
+  // `${sha256(roomId)} ${peerId}` -> timer
+  const pendingLeft = new Map();
 
   const baseUrl = (req) => {
     if (config.publicUrl) return config.publicUrl.replace(/\/$/, '');
@@ -93,6 +96,9 @@ export function createServer(config = defaultConfig) {
     // network blip (keep the RTCPeerConnection) from a refresh (rebuild it).
     const session = url.searchParams.get('session') || crypto.randomBytes(9).toString('base64url');
     if (!PEER_ID_RE.test(session)) return reject(400, 'Bad Session');
+    const v = Number(url.searchParams.get('v') || 0);
+    const rt = url.searchParams.get('rt') || '';
+    if (rt && !PEER_ID_RE.test(rt)) return reject(400, 'Bad Token');
 
     const ip = clientIp(req, config.trustProxy);
     const count = connectionsPerIp.get(ip) ?? 0;
@@ -101,7 +107,8 @@ export function createServer(config = defaultConfig) {
     wss.handleUpgrade(req, socket, head, (ws) => {
       connectionsPerIp.set(ip, count + 1);
       ws.session = session;
-      onConnection(ws, { roomId, peerId, ip });
+      ws.v = v;
+      onConnection(ws, { roomId, peerId, ip, rtIn: rt });
     });
   });
 
@@ -109,7 +116,24 @@ export function createServer(config = defaultConfig) {
     if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(msg));
   }
 
-  function onConnection(ws, { roomId, peerId, ip }) {
+  function onConnection(ws, { roomId, peerId, ip, rtIn }) {
+    // Hashed like rooms.js, so the raw room ID never sits in memory.
+    const pendingKey = crypto.createHash('sha256').update(roomId).digest('base64url') + ' ' + peerId;
+    // Reconnect token (SDK 0.2.4+): taking over a slot whose owner has a
+    // token requires that token, so a leaked peerId can't evict anyone.
+    const current = rooms.peers(roomId).get(peerId);
+    const ownerRt = current?.rt || pendingLeft.get(pendingKey)?.rt;
+    if (ownerRt && config.reconnectToken !== 'off' && rtIn !== ownerRt && config.reconnectToken !== 'log') {
+      send(ws, { type: 'error', code: 'peer_in_use', message: 'This participant is already connected.' });
+      ws.close(4009, 'peer_in_use');
+      release(ip);
+      return;
+    }
+    ws.rt = ws.v >= 2 && rtIn ? rtIn : undefined;
+    // Same peer back within the grace window: the other side never hears
+    // that it left, so both keep their live connection.
+    clearTimeout(pendingLeft.get(pendingKey)?.timer);
+    pendingLeft.delete(pendingKey);
     const joined = rooms.join(roomId, peerId, ws, config.maxPeersPerRoom);
     if (!joined.ok) {
       send(ws, { type: 'error', code: 'room_full', message: `This room already has ${config.maxPeersPerRoom} participants.` });
@@ -163,15 +187,30 @@ export function createServer(config = defaultConfig) {
       stats.signalsRelayed += targets.length;
     });
 
-    ws.on('close', () => {
+    ws.on('close', (code) => {
       clearTimeout(maxAge);
       release(ip);
       stats.connections--;
       // If leave() returns false this socket was evicted by a reconnect with
       // the same peerId; the new socket owns the slot, so stay quiet.
-      if (rooms.leave(roomId, peerId, ws)) {
-        for (const [, other] of others()) send(other, { type: 'peer-left', peerId });
-      }
+      if (!rooms.leave(roomId, peerId, ws)) return;
+      // 1000 = SDK leave(), 1001 = tab closed: tell the other side now.
+      // Anything else may be a network blip: hold peer-left so a quick
+      // reconnect keeps the call. `reason` is ignored by older SDKs.
+      const deliberate = code === 1000 || code === 1001;
+      const notify = () => {
+        for (const [, other] of others()) send(other, { type: 'peer-left', peerId, reason: deliberate ? 'leave' : 'lost' });
+      };
+      // Grace only for SDK 0.2.4+ (older SDKs would show 'reconnecting' forever).
+      if (deliberate || !(config.peerLeftGraceMs > 0) || !(ws.v >= 2)) return notify();
+      clearTimeout(pendingLeft.get(pendingKey)?.timer);
+      const timer = setTimeout(() => {
+        if (pendingLeft.get(pendingKey)?.timer !== timer) return;
+        pendingLeft.delete(pendingKey);
+        notify();
+      }, config.peerLeftGraceMs);
+      timer.unref?.();
+      pendingLeft.set(pendingKey, { timer, rt: ws.rt });
     });
   }
 
@@ -191,7 +230,11 @@ export function createServer(config = defaultConfig) {
       ws.ping();
     }
   }, config.heartbeatSeconds * 1000);
-  server.on('close', () => clearInterval(heartbeat));
+  server.on('close', () => {
+    clearInterval(heartbeat);
+    for (const p of pendingLeft.values()) clearTimeout(p.timer);
+    pendingLeft.clear();
+  });
 
   return { server, wss, rooms, stats };
 }

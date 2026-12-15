@@ -1,10 +1,12 @@
 // Cloudflare Worker entry: same HTTP + WebSocket API as server/index.js.
-import { stunOnly, turnEnabled } from './ice.js';
+import { stunOnly, turnEnabled, turnConfigured } from './ice.js';
+import { ipHash, limitCheck } from './limiter.js';
 import { trackBuffered, originOf, agentOf, statsEnabled } from './stats.js';
 import { renderStats } from './stats-page.js';
 import release from './sdk-release.json';
 export { Room } from './room.js';
 export { Stats } from './stats.js';
+export { Limiter } from './limiter.js';
 
 const ROOM_ID_RE = /^[A-Za-z0-9_-]{16,64}$/;
 const ID_RE = /^[A-Za-z0-9_-]{8,64}$/;
@@ -113,16 +115,20 @@ export default {
       const session = url.searchParams.get('session') || randomId(9);
       if (!ID_RE.test(peerId) || !ID_RE.test(session)) return json(400, { error: 'bad_peer_id' });
 
-      if (env.CONNECT_LIMITER) {
-        const { success } = await env.CONNECT_LIMITER.limit({ key: ip });
-        if (!success) {
-          usage('rate_limited', { agent: 'ws' });
-          return json(429, { error: 'too_many_connections' });
-        }
+      // Per-IP connection limit: the Cloudflare binding plus our own
+      // backstop (the binding alone didn't hold in the chaos tests).
+      const ih = await ipHash(env, ip);
+      const lim = await limitCheck(env, ih, {
+        binding: env.CONNECT_LIMITER, bucket: 'ws', limit: Number(env.CONNECTS_PER_MINUTE || 100),
+      });
+      if (lim.wouldBlock) usage('rate_limit_would_block', { agent: 'ws' });
+      if (!lim.ok) {
+        usage('rate_limited', { agent: 'ws-' + lim.by });
+        return json(429, { error: 'too_many_connections' });
       }
-      // Separate, tighter per-IP limit on relay credentials (they cost money).
-      let turnOk = true;
-      if (env.TURN_LIMITER) turnOk = (await env.TURN_LIMITER.limit({ key: ip })).success;
+      const v = url.searchParams.get('v') || '';
+      const rt = url.searchParams.get('rt') || '';
+      if ((v && !/^[0-9]{1,3}$/.test(v)) || (rt && !ID_RE.test(rt))) return json(400, { error: 'bad_params' });
 
       // Durable Object named by a hash of the room ID, so the raw ID isn't
       // what Cloudflare stores as the object name.
@@ -135,14 +141,18 @@ export default {
       // Passed to the room for call counts: site origin + country only.
       fwd.searchParams.set('o', originOf(request));
       fwd.searchParams.set('c', request.cf?.country || '');
-      fwd.searchParams.set('t', turnOk ? '1' : '0');
+      // Salted IP hash: lets the room apply the per-IP relay limit when it
+      // actually mints credentials. Held only in the socket's attachment.
+      fwd.searchParams.set('ih', ih);
+      if (v) fwd.searchParams.set('v', v);
+      if (rt) fwd.searchParams.set('rt', rt);
       return stub.fetch(new Request(fwd, request));
     }
 
     if (url.pathname === '/healthz') {
       return json(200, {
         ok: true,
-        turn: !!(env.TURN_KEY_ID && env.TURN_KEY_API_TOKEN) && turnEnabled(env),
+        turn: turnConfigured(env) && turnEnabled(env),
         stats: !!env.STATS_KEY && statsEnabled(env),
       });
     }

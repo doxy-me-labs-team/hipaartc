@@ -18,6 +18,7 @@
   'use strict';
 
   var TEMPLATE_BASE = '{{BASE_URL}}';
+  var PROTOCOL = 2; // 2 = reconnect token, peer-left reason, bye
   var SCRIPT_BASE = (function () {
     try {
       var s = typeof document !== 'undefined' && document.currentScript;
@@ -58,6 +59,23 @@
       var id = createRoomId();
       sessionStorage.setItem(key, id);
       return id;
+    } catch (e) {
+      return createRoomId();
+    }
+  }
+
+  // Reconnect token (0.2.4+): a secret this tab generates and sends with
+  // every connect. The server only lets the same token take over our slot,
+  // so nobody who learns our peerId can evict us. Never shown to the other
+  // side. Kept per tab like peerId.
+  function tokenFor(roomId) {
+    var key = 'hipaartc:rt:' + roomId;
+    try {
+      var existing = sessionStorage.getItem(key);
+      if (existing) return existing;
+      var t = createRoomId();
+      sessionStorage.setItem(key, t);
+      return t;
     } catch (e) {
       return createRoomId();
     }
@@ -148,6 +166,9 @@
     this._retries = 0;
     this._screen = null;
     this._camTrack = null;
+    this._rt = tokenFor(roomId);
+    // Runtime switches; the server can turn these off in its welcome.
+    this._feat = { pcGeneration: true, mediaWatchdog: opts.mediaWatchdog !== false };
   }
   Call.prototype = Object.create(Emitter.prototype);
 
@@ -177,12 +198,17 @@
 
   Call.prototype._connect = function () {
     var self = this;
-    this._setState(this._retries ? 'reconnecting' : 'joining');
+    // A signaling reconnect doesn't interrupt a call whose media still flows.
+    if (!this._liveCall()) this._setState(this._retries ? 'reconnecting' : 'joining');
     var url =
       this.server.replace(/^http/, 'ws') +
       '/v1/rooms/' + encodeURIComponent(this._roomKey) + '/ws?peerId=' + encodeURIComponent(this.peerId) +
-      '&session=' + encodeURIComponent(this.session);
+      '&session=' + encodeURIComponent(this.session) + '&v=' + PROTOCOL + '&rt=' + encodeURIComponent(this._rt);
+    clearTimeout(this._retryTimer);
     var ws = (this._ws = new WebSocket(url));
+    this._lastRx = Date.now();
+    this._keepalive();
+    this._watchNetwork();
 
     ws.onmessage = function (ev) {
       var msg;
@@ -191,6 +217,7 @@
       } catch (e) {
         return;
       }
+      self._lastRx = Date.now();
       self._onServer(msg);
     };
     ws.onclose = function (ev) {
@@ -201,12 +228,52 @@
       }
       if (ev.code === 4001) return; // replaced by this same tab elsewhere
       self._retries++;
-      var delay = Math.min(10000, 500 * Math.pow(2, self._retries));
-      self._setState('reconnecting');
-      setTimeout(function () {
+      // Short, jittered backoff (max 3s); 'online' and tab-visible events
+      // reconnect immediately (see _watchNetwork).
+      var delay = Math.min(3000, 250 * Math.pow(2, self._retries)) * (0.5 + Math.random() * 0.5);
+      if (!self._liveCall()) self._setState('reconnecting');
+      self._retryTimer = setTimeout(function () {
         if (!self._ended) self._connect();
       }, delay);
     };
+  };
+
+  // Reconnect as soon as the network or the tab comes back.
+  Call.prototype._watchNetwork = function () {
+    if (this._netWatched || typeof window === 'undefined' || !window.addEventListener) return;
+    this._netWatched = true;
+    var self = this;
+    this._kick = function () {
+      if (self._ended || (self._ws && self._ws.readyState <= 1)) return;
+      clearTimeout(self._retryTimer);
+      self._connect();
+    };
+    window.addEventListener('online', this._kick);
+    if (typeof document !== 'undefined') {
+      this._onVis = function () {
+        if (document.visibilityState === 'visible') self._kick();
+      };
+      document.addEventListener('visibilitychange', this._onVis);
+    }
+  };
+
+  // App-level heartbeat: a half-dead socket (Wi-Fi switch, sleeping laptop)
+  // otherwise isn't noticed until TCP gives up, which can take minutes.
+  Call.prototype._keepalive = function () {
+    var self = this;
+    clearInterval(this._pingTimer);
+    this._pingTimer = setInterval(function () {
+      var ws = self._ws;
+      if (self._ended || !ws) return clearInterval(self._pingTimer);
+      if (ws.readyState !== 1) return;
+      if (Date.now() - self._lastRx > 45000) {
+        try {
+          ws.close(4000, 'stale');
+        } catch (e) {}
+        return;
+      }
+      ws.send('{"type":"ping"}');
+    }, 20000);
   };
 
   Call.prototype._send = function (msg) {
@@ -214,6 +281,11 @@
   };
 
   Call.prototype._signal = function (data) {
+    // Tag every signal with this side's peer-connection generation (g) and
+    // the other side's generation it answers (rg), so each side can tell when
+    // the other rebuilt its RTCPeerConnection. Older SDKs ignore both fields.
+    if (this._gen) data.g = this._gen;
+    if (this._remoteGen) data.rg = this._remoteGen;
     this._send({ type: 'signal', to: this.remotePeerId, data: data });
   };
 
@@ -222,31 +294,72 @@
       case 'welcome':
         this._retries = 0;
         this._ice = msg.iceServers || [];
+        if (msg.features) {
+          if (msg.features.pcGeneration === false) this._feat.pcGeneration = false;
+          if (msg.features.mediaWatchdog === false) this._feat.mediaWatchdog = false;
+        }
         if (msg.notice) this._notice(msg.notice);
         if (msg.peers && msg.peers.length) {
           var hadPeer = !!this._pc;
+          if (msg.peers[0].peerId === this.remotePeerId) this._remoteGone = false;
           // We're the newcomer: the person already in the room sends the offer.
           this._ensurePeer(msg.peers[0].peerId, msg.peers[0].session, true);
-          if (hadPeer && this._pc && this._pc.connectionState !== 'connected') this._pc.restartIce();
+          if (hadPeer && this._pc) {
+            // Our signaling blipped but the call itself kept going.
+            if (this._pc.connectionState === 'connected') this._setState('connected');
+            else this._pc.restartIce();
+          }
+        } else if (this._liveCall()) {
+          // We reconnected before the other person did (e.g. server restart),
+          // but media is still flowing: keep the call unless ICE drops.
+          this._remoteGone = true;
+          this._setState('connected');
         } else {
           this._dropPeer();
           this._setState('waiting');
         }
         break;
       case 'peer-joined':
+        if (msg.peerId === this.remotePeerId) this._remoteGone = false;
         this._ensurePeer(msg.peerId, msg.session);
         this.emit('peer-joined', msg.peerId);
         break;
       case 'peer-left':
         if (msg.peerId === this.remotePeerId) {
-          this._dropPeer();
-          this._setState('waiting');
-          this.emit('peer-left', msg.peerId);
+          // Only their signaling dropped ('lost', or an older server that
+          // doesn't say) and media still flows: keep the call; it ends if ICE
+          // goes disconnected/failed, or they rejoin with a new session.
+          if (msg.reason !== 'leave' && this._liveCall()) {
+            this._remoteGone = true;
+            break;
+          }
+          this._peerGone();
         }
         break;
       case 'signal':
+        if (msg.from === this.remotePeerId) this._remoteGone = false;
+        var d = msg.data;
+        if (d && d.bye) {
+          // Explicit hang-up from the other side (works with any server).
+          if (msg.from === this.remotePeerId) this._peerGone();
+          break;
+        }
+        if (d && this._feat.pcGeneration) {
+          // Meant for a peer connection of ours that no longer exists.
+          if (d.rg && (!this._pc || d.rg !== this._gen)) break;
+          if (d.g && this._pc && msg.from === this.remotePeerId && this._remoteGen && d.g !== this._remoteGen) {
+            // The other side rebuilt its connection (e.g. it saw us leave
+            // during a signaling outage). Rebuild ours to match instead of
+            // applying their new offer to a stale connection.
+            if (!(d.description && d.description.type === 'offer')) break; // leftovers from their previous connection
+            var keep = this._remoteSession;
+            this._dropPeer();
+            this._ensurePeer(msg.from, keep, true);
+          }
+        }
         this._ensurePeer(msg.from, null, true);
-        this._onSignal(msg.data);
+        if (d && d.g && d.description && !this._remoteGen) this._remoteGen = d.g;
+        this._onSignal(d);
         break;
       case 'ice-servers':
         this._ice = msg.iceServers || this._ice;
@@ -282,6 +395,7 @@
     if (same && (!remoteSession || remoteSession === this._remoteSession)) return;
     this._dropPeer();
     var self = this;
+    this._remoteGone = false;
     this.remotePeerId = remoteId;
     this._remoteSession = remoteSession || null;
     // Deterministic role for "perfect negotiation": exactly one side is polite.
@@ -290,9 +404,12 @@
     this._ignoreOffer = false;
     this._awaitOffer = !!awaitOffer;
     this._relayOnly = false;
+    this._gen = createRoomId().slice(0, 8);
+    this._remoteGen = null;
     this._setState('connecting');
 
     var pc = (this._pc = new RTCPeerConnection(this._rtcConfig()));
+    this._watchMedia(pc);
     this.remoteStream = new MediaStream();
     attach(this.opts.remoteVideo, this.remoteStream, false);
 
@@ -310,7 +427,8 @@
     dc.onmessage = function (ev) {
       try {
         var m = JSON.parse(ev.data);
-        if (m.t === 'chat') self.emit('message', m.text);
+        if (m.t === 'bye') { if (pc === self._pc) self._peerGone(); }
+        else if (m.t === 'chat') self.emit('message', m.text);
         else if (m.t === 'data') self.emit('data', m.data);
       } catch (e) {}
     };
@@ -346,6 +464,7 @@
     }
     pc.onconnectionstatechange = function () {
       var s = pc.connectionState;
+      if (self._remoteGone && (s === 'disconnected' || s === 'failed')) return self._peerGone();
       if (s === 'connected') self._setState('connected');
       else if (s === 'disconnected') self._setState('reconnecting');
       else if (s === 'failed') {
@@ -361,16 +480,97 @@
               signupUrl: self._lastNotice && self._lastNotice.signupUrl,
             }));
           }
+          else if (self._relayOnly) {
+            // Even the relay failed: bad or revoked credentials, or the
+            // relay itself is unreachable. Say so instead of spinning.
+            self._report('relay_failed', 'Could not connect through the relay (TURN) either. Its credentials may be invalid or the relay unreachable.');
+          }
           self._send({ type: 'refresh-ice' });
           pc.restartIce();
         }
       }
     };
+    // Some browsers sit in 'connecting' and never reach 'failed'. Report it.
+    setTimeout(function () {
+      if (pc === self._pc && pc.connectionState !== 'connected' && pc.remoteDescription) {
+        var hint = self._hasTurn() ? '' : ' No relay (TURN) is available.' + (self._lastNotice ? ' ' + self._lastNotice.message : '');
+        self._report('connect_timeout', 'The two browsers have not connected after 25 seconds. A strict network, VPN or firewall may be blocking the call.' + hint);
+      }
+    }, 25000);
     // If direct paths haven't worked within 8s (VPNs, many network adapters,
     // strict firewalls), stop trying them and go through the TURN relay.
     setTimeout(function () {
       if (pc === self._pc && pc.remoteDescription && pc.connectionState !== 'connected') self._fallbackToRelay();
     }, 8000);
+  };
+
+  // 'connected' doesn't prove media arrives (e.g. the two sides ended up on
+  // mismatched connections). If we expect inbound audio/video but no bytes
+  // arrive for ~5s, restart ICE; if that doesn't help, rebuild the connection
+  // (only when the other side's SDK understands generations).
+  Call.prototype._watchMedia = function (pc) {
+    var self = this;
+    var last = 0, since = Date.now(), stage = 0, born = Date.now();
+    var timer = setInterval(async function () {
+      if (pc !== self._pc || self._ended) return clearInterval(timer);
+      if (!self._feat.mediaWatchdog || pc.connectionState !== 'connected' || !expectsInbound(pc)) {
+        since = Date.now();
+        return;
+      }
+      var bytes = 0;
+      try {
+        (await pc.getStats()).forEach(function (s) {
+          if (s.type === 'inbound-rtp') bytes += s.bytesReceived || 0;
+        });
+      } catch (e) {
+        return;
+      }
+      if (pc !== self._pc) return;
+      if (bytes > last) {
+        last = bytes;
+        since = Date.now();
+        stage = 0;
+        // Only forgive past rebuilds once media has really flowed for a while
+        // on this connection, so a stall that rebuilding can't fix (e.g. the
+        // other side's camera paused in a background tab) stops after one try.
+        if (Date.now() - born > 15000) self._stallRebuilds = 0;
+        return;
+      }
+      if (Date.now() - since < (stage === 0 ? 5000 : 10000)) return;
+      since = Date.now();
+      if (stage === 0) {
+        stage = 1;
+        self.emit('media_stalled', { action: 'restart_ice' });
+        self._send({ type: 'refresh-ice' });
+        pc.restartIce();
+      } else if (stage === 1 && self._remoteGen && (self._stallRebuilds || 0) < 1) {
+        stage = 2;
+        self._stallRebuilds = (self._stallRebuilds || 0) + 1;
+        self.emit('media_stalled', { action: 'rebuild' });
+        var id = self.remotePeerId, sess = self._remoteSession;
+        self._dropPeer();
+        self._ensurePeer(id, sess, false);
+      }
+    }, 1000);
+  };
+
+  function expectsInbound(pc) {
+    try {
+      return pc.getTransceivers().some(function (t) {
+        return t.currentDirection === 'sendrecv' || t.currentDirection === 'recvonly';
+      });
+    } catch (e) {
+      return false;
+    }
+  }
+
+  // Errors developers need to see, logged once per code per call.
+  Call.prototype._report = function (code, message) {
+    this._reported = this._reported || {};
+    if (this._reported[code]) return;
+    this._reported[code] = true;
+    console.error('[HipaaRTC] ' + message);
+    this.emit('error', Object.assign(new Error(message), { code: code, signupUrl: this._lastNotice && this._lastNotice.signupUrl }));
   };
 
   Call.prototype._rtcConfig = function () {
@@ -425,6 +625,19 @@
     } catch (e) {
       this.emit('error', e);
     }
+  };
+
+  Call.prototype._liveCall = function () {
+    return !!(this._pc && this._pc.connectionState === 'connected');
+  };
+
+  /** The other person is gone: tear down and wait for someone to join. */
+  Call.prototype._peerGone = function () {
+    var id = this.remotePeerId;
+    this._remoteGone = false;
+    this._dropPeer();
+    this._setState('waiting');
+    if (id) this.emit('peer-left', id);
   };
 
   Call.prototype._dropPeer = function () {
@@ -516,7 +729,17 @@
   /** Hang up and release camera/mic. */
   Call.prototype.leave = function () {
     if (this._ended) return;
+    // Tell the other side directly, so they see the hang-up at once even on
+    // a server that doesn't say why a socket closed.
+    try {
+      if (this._dc && this._dc.readyState === 'open') this._dc.send('{"t":"bye"}');
+    } catch (e) {}
+    if (this.remotePeerId) this._signal({ bye: true });
     this._ended = true;
+    clearInterval(this._pingTimer);
+    clearTimeout(this._retryTimer);
+    if (this._kick && typeof window !== 'undefined') window.removeEventListener('online', this._kick);
+    if (this._onVis && typeof document !== 'undefined') document.removeEventListener('visibilitychange', this._onVis);
     this._dropPeer();
     if (this._ws) this._ws.close(1000, 'leave');
     if (!this.opts.localStream && this.localStream) {
@@ -528,7 +751,7 @@
     this._setState('ended');
   };
 
-  var api = { joinRoom: joinRoom, createRoomId: createRoomId, version: '0.2.3' };
+  var api = { joinRoom: joinRoom, createRoomId: createRoomId, version: '0.2.4' };
   global.HipaaRTC = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof globalThis !== 'undefined' ? globalThis : window);

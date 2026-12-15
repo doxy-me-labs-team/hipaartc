@@ -13,7 +13,13 @@ Set these in **Cloudflare → Workers & Pages → hipaartc → Settings → Vari
 | `TURN_TRIAL_CALLS` = number | Free relayed calls per website before it must sign up. Default 25. | Adjust the free trial |
 | `TURN_UNLIMITED_ORIGINS` = `https://a.com,https://b.com` | Sites with unlimited relay (customers, partners). hipaartc.com itself is always unlimited. | Someone signs up |
 | `BLOCKED_ORIGINS` = `https://a.com,https://b.com` | Refuses SDK loads and API use from those websites. | One site is abusing the service |
+| `PEER_LEFT_GRACE_MS` = number | When an SDK 0.2.4+ participant's signaling socket drops without a deliberate leave (network blip, proxy reset), wait this many ms for them to reconnect before telling the other side they left. Older SDKs never get a grace period. Default 15000; `0` = tell them at once. A real crash or killed app is reported up to this late. | Hang-ups are reported too slowly |
+| `LIMITER_BACKSTOP` = `log` / `off` | Our own per-IP limiter (in memory, hashed IPs) on WebSocket connects and relay minting, on top of Cloudflare's rate-limit binding, which didn't hold in testing. `log` counts would-be blocks (`rate_limit_would_block` in /stats) without blocking. Default `on`. | Legitimate clinics are being rate limited |
+| `CONNECTS_PER_MINUTE`, `TURN_PER_MINUTE`, `TURN_SITES_PER_IP_PER_DAY` = number | Backstop limits per IP: WebSocket connects/min (100), new relay credentials/min (20, only counted when credentials are actually minted), distinct site origins drawing relay trials per day (5). | Tune limits without a deploy |
+| `RECONNECT_TOKEN` = `log` / `off` | SDK 0.2.4+ must show its reconnect token to take over its own slot; anyone else using its peerId gets close 4009. `log` only counts `takeover_blocked`. Default `enforce`. | Legitimate reconnects are being refused |
 | `STATS_ENABLED` = `off` | Stops writing usage counts. | Stats writes are part of the load |
+| `SDK_PC_GENERATION` = `off` | SDK 0.2.4+ stops rebuilding its connection when the other side's connection was rebuilt (after a signaling outage). | That recovery misbehaves in the field |
+| `SDK_MEDIA_WATCHDOG` = `off` | SDK 0.2.4+ stops restarting/rebuilding calls that show "connected" but receive no audio/video for ~5s. | The watchdog causes needless reconnects |
 
 **Hardest stop for relay costs:** Cloudflare → Realtime → TURN → **revoke the TURN key**. That invalidates every credential already issued, including ones mid-call. Then create a new key, update the `TURN_KEY_ID` / `TURN_KEY_API_TOKEN` secrets, and deploy.
 

@@ -44,7 +44,7 @@ Keep the `integrity` attribute: it pins SDK v{{SDK_VERSION}} so the browser refu
 - `HipaaRTC.createRoomId()` → string
 - `HipaaRTC.joinRoom(roomId, { localVideo, remoteVideo, media, localStream, server })` → Promise<Call>
 - `call.on('state', s)` — s is one of `joining`, `waiting` (alone in room), `connecting`, `connected`, `reconnecting`, `ended`
-- `call.on('remote-stream', stream)`, `call.on('peer-joined')`, `call.on('peer-left')`, `call.on('message', text)`, `call.on('data', obj)`, `call.on('error', err)` (err.code e.g. `room_full`, `relay_unavailable`), `call.on('notice', { code, message, signupUrl })`
+- `call.on('remote-stream', stream)`, `call.on('peer-joined')`, `call.on('peer-left')`, `call.on('message', text)`, `call.on('data', obj)`, `call.on('error', err)` (err.code e.g. `room_full`, `relay_unavailable`, `relay_failed`, `connect_timeout`), `call.on('notice', { code, message, signupUrl })`
 - `call.setMicEnabled(bool)`, `call.setCameraEnabled(bool)`, `call.shareScreen()`, `call.stopScreenShare()`
 - `call.sendMessage(text)` / `call.sendData(obj)` — peer-to-peer over an encrypted data channel, never through the server
 - `call.leave()`

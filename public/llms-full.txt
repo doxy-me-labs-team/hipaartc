@@ -115,7 +115,7 @@ Events (`call.on(name, fn)`, `call.off(name, fn)`):
 - `message` → string from `sendMessage`
 - `data` → value from `sendData`
 - `screen-share` → boolean
-- `error` → Error with optional `code`: `room_full`, `rate_limited`, `relay_unavailable` (couldn't connect directly and no relay available), `insecure_context` (page isn't https)
+- `error` → Error with optional `code`: `room_full`, `rate_limited`, `relay_unavailable` (couldn't connect directly and no relay available), `relay_failed` (couldn't connect through the relay either), `connect_timeout` (not connected after 25s; network may be blocking calls), `insecure_context` (page isn't https)
 - `notice` → `{ code, message, signupUrl }` messages for the developer, also logged to the console (e.g. `relay_trial_ended`)
 
 Methods:
@@ -128,22 +128,22 @@ Methods:
 
 Connect: `wss://<host>/v1/rooms/{roomId}/ws?peerId={stable-id}&session={per-page-load-id}`
 - `roomId`, `peerId`, `session`: /^[A-Za-z0-9_-]{8,64}$/ (roomId needs at least 16 chars). The SDK sends `'h' + base64url(SHA-256('hipaartc:' + roomId))` instead of the raw room ID, so the visit link's secret never leaves the browser; do the same if you write your own client.
-- Reusing a `peerId` replaces that peer's previous socket (handles refresh).
+- Reusing a `peerId` replaces that peer's previous socket (handles refresh). Add `&v=2&rt=<token>` to the WebSocket URL, where the token is a random secret (16+ chars of [A-Za-z0-9_-]) you generate once and reuse for every reconnect; never share it. Once a participant has a token, nobody can take over their slot without it (close code 4009, error `peer_in_use`).
 
 Server → client:
 - `{"type":"welcome","peerId":"...","peers":[{"peerId":"...","session":"..."}],"iceServers":[...],"maxPeers":2}`
 - `{"type":"peer-joined","peerId":"...","session":"..."}`
-- `{"type":"peer-left","peerId":"..."}`
+- `{"type":"peer-left","peerId":"...","reason":"leave|lost"}` (`leave` = they hung up or closed the tab; `lost` = their signaling dropped and didn't come back, though media may still be flowing. For `v=2` clients the server holds `lost` for a 15s grace period, so quick reconnects aren't reported.)
 - `{"type":"signal","from":"...","data":<anything>}`
 - `{"type":"ice-servers","iceServers":[...]}` (reply to refresh-ice)
-- `{"type":"error","code":"room_full|rate_limited|bad_json|unknown_type","message":"..."}`
+- `{"type":"error","code":"room_full|rate_limited|bad_json|unknown_type|peer_in_use","message":"..."}`
 
 Client → server:
 - `{"type":"signal","to":"<peerId, optional>","data":<anything>}` — relayed verbatim, never stored
 - `{"type":"refresh-ice"}` — get fresh TURN credentials
-- `{"type":"ping"}`
+- `{"type":"ping"}` (send exactly this string every ~20s as a keepalive; the reply is `{"type":"pong"}`)
 
-Close codes: 4001 replaced by same peerId, 4003 room full, 4008 max session length (4h).
+Close codes: 4001 replaced by same peerId, 4003 room full, 4008 max session length (4h), 4009 peerId in use by someone with a reconnect token (retry later, or use your own peerId). Close with 1000 when hanging up on purpose so the other side is told at once.
 
 Use the "perfect negotiation" pattern from MDN; the SDK sets `polite = myPeerId < otherPeerId`.
 

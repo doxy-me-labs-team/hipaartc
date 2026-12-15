@@ -78,9 +78,21 @@ export class Stats extends DurableObject {
       since,
       totals: q(`SELECT event, SUM(count) AS count, SUM(total) AS total FROM daily WHERE day >= ? GROUP BY event ORDER BY count DESC`),
       byDay: q(`SELECT day, event, SUM(count) AS count, SUM(total) AS total FROM daily WHERE day >= ? GROUP BY day, event ORDER BY day DESC`),
-      origins: q(`SELECT origin, event, SUM(count) AS count, SUM(total) AS total, MIN(day) AS first_seen, MAX(day) AS last_seen
-                  FROM daily WHERE day >= ? AND event IN ('sdk_load', 'room_join', 'call_started', 'call_ended', 'turn_issued', 'turn_denied')
-                  GROUP BY origin, event ORDER BY count DESC LIMIT 200`),
+      // Top 150 sites, ranked so real integrations win over junk: sites that
+      // load the SDK first, then by call minutes. Raw event counts are cheap
+      // to forge (a script can join rooms with any Origin header), so they
+      // can't push real sites off the list. originsTotal counts the rest.
+      origins: this.ctx.storage.sql.exec(`WITH top AS (
+                  SELECT origin,
+                         SUM(CASE WHEN event = 'sdk_load' THEN count ELSE 0 END) AS loads,
+                         SUM(CASE WHEN event = 'call_ended' THEN total ELSE 0 END) AS secs
+                  FROM daily WHERE day >= ?1 AND event IN ('sdk_load', 'room_join', 'call_started', 'call_ended', 'turn_issued', 'turn_denied')
+                  GROUP BY origin ORDER BY (loads > 0) DESC, secs DESC, loads DESC LIMIT 150)
+                SELECT d.origin, d.event, SUM(d.count) AS count, SUM(d.total) AS total, MIN(d.day) AS first_seen, MAX(d.day) AS last_seen
+                FROM daily d JOIN top t ON t.origin = d.origin
+                WHERE d.day >= ?1 AND d.event IN ('sdk_load', 'room_join', 'call_started', 'call_ended', 'turn_issued', 'turn_denied')
+                GROUP BY d.origin, d.event`, since).toArray(),
+      originsTotal: this.ctx.storage.sql.exec(`SELECT COUNT(DISTINCT origin) AS n FROM daily WHERE day >= ? AND event IN ('sdk_load', 'room_join')`, since).toArray()[0]?.n || 0,
       agents: q(`SELECT agent, event, SUM(count) AS count, MAX(day) AS last_seen FROM daily
                  WHERE day >= ? AND event IN ('docs_read', 'docs_full_read', 'sdk_load', 'demo_view', 'home_view')
                  GROUP BY agent, event ORDER BY count DESC LIMIT 100`),

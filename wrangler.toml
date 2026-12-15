@@ -34,6 +34,10 @@ class_name = "Room"
 name = "STATS"
 class_name = "Stats"
 
+[[durable_objects.bindings]]
+name = "LIMITER"
+class_name = "Limiter"
+
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["Room"]
@@ -41,6 +45,10 @@ new_sqlite_classes = ["Room"]
 [[migrations]]
 tag = "v2"
 new_sqlite_classes = ["Stats"]
+
+[[migrations]]
+tag = "v3"
+new_sqlite_classes = ["Limiter"]
 
 # 100 new WebSocket connections per IP per minute (clinics share one NAT IP).
 [[ratelimits]]
@@ -68,8 +76,17 @@ simple = { limit = 20, period = 60 }
 #   TURN_DAILY_CAP=2000        relay credentials per day before falling back to STUN
 #   BLOCKED_ORIGINS=https://x  refuse SDK/API use from specific websites
 #   STATS_ENABLED=off          stop writing usage counts
+#   SDK_PC_GENERATION=off      SDK stops rebuilding to match a peer's rebuilt connection
+#   SDK_MEDIA_WATCHDOG=off     SDK stops restarting "connected" calls with no inbound media
 #   TURN_TRIAL_CALLS=25        free relayed calls per website before sign-up is required
 #   TURN_UNLIMITED_ORIGINS=https://a.com,https://b.com  sites with unlimited relay (customers)
+#   LIMITER_BACKSTOP=on        our own per-IP limiter on WS connects and relay minting (on|log|off)
+#   CONNECTS_PER_MINUTE=100    WebSocket connects per IP per minute
+#   TURN_PER_MINUTE=20         new relay credentials per IP per minute
+#   TURN_SITES_PER_IP_PER_DAY=5  distinct site origins one IP can draw relay trials for
+#   RECONNECT_TOKEN=enforce    SDK 0.2.4+ must prove it owns a slot to take it over (enforce|log|off)
+#   PEER_LEFT_GRACE_MS=15000   hold peer-left this long after a non-deliberate
+#                              socket drop so a quick reconnect keeps the call (default 15000; 0 = off; SDK 0.2.4+ only)
 
 # Privacy: no request logs or traces (URLs contain room IDs).
 [observability]

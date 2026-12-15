@@ -24,8 +24,8 @@ after(() => {
 
 const room = () => crypto.randomBytes(16).toString('base64url');
 
-function connect(roomId, peerId, session = 'sess' + Math.random().toString(36).slice(2, 10)) {
-  const ws = new WebSocket(`ws://${base}/v1/rooms/${roomId}/ws?peerId=${peerId}&session=${session}`);
+function connect(roomId, peerId, session = 'sess' + Math.random().toString(36).slice(2, 10), extra = '') {
+  const ws = new WebSocket(`ws://${base}/v1/rooms/${roomId}/ws?peerId=${peerId}&session=${session}${extra}`);
   const queue = [];
   const waiters = [];
   ws.on('message', (d) => {
@@ -126,4 +126,104 @@ test('HTTP endpoints', async () => {
   const sdk = await fetch(`http://${base}/sdk.js`);
   assert.equal(sdk.status, 200);
   assert.ok((await sdk.text()).includes(`'http://${base}'`));
+});
+
+test('peer-left says whether the leave was deliberate', async () => {
+  const r = room();
+  const a = connect(r, 'peer-aaaa');
+  await a.next('welcome');
+  const b = connect(r, 'peer-bbbb');
+  await b.next('welcome');
+  await a.next('peer-joined');
+  b.close(1000, 'leave');
+  const left = await a.next('peer-left');
+  assert.equal(left.reason, 'leave');
+  a.close();
+});
+
+test('with a grace period, a quick reconnect hides the drop; a real drop is reported later', async () => {
+  const g = createServer({ ...cfg, peerLeftGraceMs: 400 });
+  await new Promise((res) => g.server.listen(0, res));
+  const saved = base;
+  base = `127.0.0.1:${g.server.address().port}`;
+  try {
+    const r = room();
+    const a = connect(r, 'peer-aaaa');
+    let leftSeen = 0;
+    a.on('message', (d) => (leftSeen += JSON.parse(d.toString()).type === 'peer-left' ? 1 : 0));
+    await a.next('welcome');
+    const b = connect(r, 'peer-bbbb', 'sessbbbb', '&v=2&rt=tokenbbbbbbbbbbbbbbbb');
+    await b.next('welcome');
+    await a.next('peer-joined');
+
+    // Blip: socket dies without a close frame, same peer+session comes back.
+    b.terminate();
+    await new Promise((res) => setTimeout(res, 100));
+    const b2 = connect(r, 'peer-bbbb', 'sessbbbb', '&v=2&rt=tokenbbbbbbbbbbbbbbbb');
+    const wb = await b2.next('welcome');
+    assert.equal(wb.peers[0].peerId, 'peer-aaaa');
+    const rejoined = await a.next('peer-joined');
+    assert.equal(rejoined.session, 'sessbbbb');
+    await new Promise((res) => setTimeout(res, 600));
+    assert.equal(leftSeen, 0, 'no peer-left for a blip inside the grace period');
+
+    // Real loss: no reconnect, so peer-left arrives after the grace period.
+    const t0 = Date.now();
+    b2.terminate();
+    const left = await a.next('peer-left');
+    assert.equal(left.reason, 'lost');
+    assert.ok(Date.now() - t0 >= 350, 'peer-left was held for the grace period');
+    a.close();
+  } finally {
+    base = saved;
+    for (const c of g.wss.clients) c.terminate();
+    g.server.close();
+  }
+});
+
+test('old SDKs (no v=2) get no grace period, so their UI never lies', async () => {
+  const g = createServer({ ...cfg, peerLeftGraceMs: 5000 });
+  await new Promise((res) => g.server.listen(0, res));
+  const saved = base;
+  base = `127.0.0.1:${g.server.address().port}`;
+  try {
+    const r = room();
+    const a = connect(r, 'peer-aaaa');
+    await a.next('welcome');
+    const b = connect(r, 'peer-bbbb');
+    await b.next('welcome');
+    await a.next('peer-joined');
+    b.terminate();
+    const left = await a.next('peer-left');
+    assert.equal(left.reason, 'lost');
+    a.close();
+  } finally {
+    base = saved;
+    for (const c of g.wss.clients) c.terminate();
+    g.server.close();
+  }
+});
+
+test('reconnect token: a stolen peerId cannot take over a 0.2.4+ participant', async () => {
+  const r = room();
+  const a = connect(r, 'peer-aaaa', undefined, '&v=2&rt=tokenaaaaaaaaaaaaaaaa');
+  await a.next('welcome');
+  const b = connect(r, 'peer-bbbb', undefined, '&v=2&rt=tokenbbbbbbbbbbbbbbbb');
+  await b.next('welcome');
+  await a.next('peer-joined');
+
+  // Attacker reuses B's peerId without the token: refused, B untouched.
+  const evil = connect(r, 'peer-bbbb', undefined, '&v=2&rt=wrongtokenwrongtoken');
+  assert.equal((await evil.next('error')).code, 'peer_in_use');
+  assert.equal(await evil.closed, 4009);
+  const noTok = connect(r, 'peer-bbbb');
+  assert.equal(await noTok.closed, 4009);
+  assert.equal(b.readyState, WebSocket.OPEN);
+
+  // B itself (with its token) can still replace its own socket.
+  const b2 = connect(r, 'peer-bbbb', undefined, '&v=2&rt=tokenbbbbbbbbbbbbbbbb');
+  await b2.next('welcome');
+  assert.equal(await b.closed, 4001);
+  a.close();
+  b2.close();
 });

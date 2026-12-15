@@ -27,7 +27,7 @@ export function renderStats(d, days, guard = {}) {
   const tiles = [
     ['Calls started', n(total('call_started').count)],
     ['Call minutes', mins(total('call_ended').total)],
-    ['Sites using the SDK', n(new Set(d.origins.filter((o) => o.event === 'sdk_load' || o.event === 'room_join').map((o) => o.origin)).size)],
+    ['Sites using the SDK', n(d.originsTotal ?? new Set(d.origins.map((o) => o.origin)).size)],
     ['llms.txt reads', n((total('docs_read').count || 0) + (total('docs_full_read').count || 0))],
   ];
 

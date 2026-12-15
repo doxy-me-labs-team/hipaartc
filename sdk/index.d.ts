@@ -11,10 +11,12 @@ export interface JoinOptions {
   localStream?: MediaStream;
   /** HipaaRTC server base URL. Default https://hipaartc.com */
   server?: string;
+  /** Restart ICE (then rebuild once) on a 'connected' call that receives no media. Default true. */
+  mediaWatchdog?: boolean;
 }
 
 export interface HipaaRTCError extends Error {
-  code?: 'room_full' | 'rate_limited' | 'too_large' | 'relay_unavailable' | string;
+  code?: 'room_full' | 'rate_limited' | 'too_large' | 'relay_unavailable' | 'relay_failed' | 'connect_timeout' | 'insecure_context' | string;
   signupUrl?: string;
 }
 
@@ -36,6 +38,8 @@ export interface CallEvents {
   data: (data: unknown) => void;
   'screen-share': (sharing: boolean) => void;
   error: (error: HipaaRTCError) => void;
+  /** 'connected' but no audio/video arrived for ~5s; the SDK is restarting ICE or rebuilding the connection. */
+  media_stalled: (info: { action: 'restart_ice' | 'rebuild' }) => void;
 }
 
 export interface Call {
